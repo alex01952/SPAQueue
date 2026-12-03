@@ -112,23 +112,30 @@ describe('TournamentPlanningPageComponent', () => {
     expect(fixture.nativeElement.querySelectorAll('.pool-card')).toHaveLength(2);
   });
 
-  it('exports all saved matches as escaped CSV with the displayed team names', async () => {
+  it('exports one escaped CSV row per time slot, with a column for each saved court', async () => {
     const createObjectURL = vi.fn((_blob: Blob) => 'blob:schedule');
     const revokeObjectURL = vi.fn();
     vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }));
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     state = savedState();
-    state.roster.teams[0].players[0].name = '=Player, "One"';
+    const names = [['=Jasper, "J"', 'Jonas'], ['Ivan', 'Ezekiel'], ['Dan', 'Alec'], ['Jim', 'Bobby']];
+    state.roster.teams.forEach((team, index) => {
+      team.players = team.players.slice(0, 2).map((player, playerIndex) => ({
+        ...player, name: names[index][playerIndex],
+      }));
+    });
+    state.draw!.courtCount = 3;
     state.draw!.schedule = [
       { number: 1, matches: [
+        { courtNumber: 3, poolNumber: 2, teamOneId: 'team-2', teamTwoId: 'team-3' },
         { courtNumber: 1, poolNumber: 1, teamOneId: 'team-0', teamTwoId: 'team-1' },
-        { courtNumber: 2, poolNumber: 2, teamOneId: 'team-2', teamTwoId: 'team-3' },
       ] },
       { number: 2, matches: [
-        { courtNumber: 1, poolNumber: 1, teamOneId: 'team-1', teamTwoId: 'team-0' },
+        { courtNumber: 2, poolNumber: 2, teamOneId: 'team-2', teamTwoId: 'team-3' },
       ] },
     ];
     flushLoad();
+    fixture.componentInstance['courtCount'] = 5;
     const button = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')]
       .find((item) => item.textContent?.includes('Export schedule CSV'))!;
     button.click();
@@ -136,19 +143,37 @@ describe('TournamentPlanningPageComponent', () => {
     expect(click).toHaveBeenCalledTimes(1);
     const blob = createObjectURL.mock.calls[0][0];
     expect(blob.type).toBe('text/csv;charset=utf-8');
-    const csv = await new Promise<string>((resolve, reject) => {
+    const readCsv = (value: Blob) => new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
       reader.onerror = () => reject(reader.error);
-      reader.readAsText(blob);
+      reader.readAsText(value);
     });
-    expect(csv).toContain('"Time slot","Court","Pool","Team 1","Team 2"');
-    expect(csv).toContain(`"1","1","1","'=Player, ""One"" + Player 0-1 + Player 0-2 + Player 0-3","Player 1-0`);
-    expect(csv).toContain('"1","2","2","Player 2-0');
-    expect(csv).toContain('"2","1","1","Player 1-0');
-    expect(csv.split('\r\n')).toHaveLength(5);
+    const csv = await readCsv(blob);
+    expect(csv.replace(/^\uFEFF/, '')).toBe([
+      '"Time Slot","Court 1","Court 2","Court 3"',
+      `"1","'=Jasper, ""J""/Jonas VS Ivan/Ezekiel","","Dan/Alec VS Jim/Bobby"`,
+      '"2","","Dan/Alec VS Jim/Bobby",""',
+      '',
+    ].join('\r\n'));
     expect((click.mock.instances[0] as HTMLAnchorElement).download).toBe('tournament-event-1-schedule.csv');
+
+    state.draw!.courtCount = 5;
+    state.draw!.schedule = [{ number: 4, matches: [
+      { courtNumber: 5, poolNumber: 2, teamOneId: 'team-2', teamTwoId: 'team-3' },
+    ] }];
+    fixture.componentInstance['state'].set({ ...state });
+    fixture.detectChanges();
+    [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')]
+      .find((item) => item.textContent?.includes('Export schedule CSV'))!.click();
+    const fiveCourtCsv = await readCsv(createObjectURL.mock.calls[1][0]);
+    expect(fiveCourtCsv.replace(/^\uFEFF/, '')).toBe([
+      '"Time Slot","Court 1","Court 2","Court 3","Court 4","Court 5"',
+      '"4","","","","","Dan/Alec VS Jim/Bobby"',
+      '',
+    ].join('\r\n'));
     await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(revokeObjectURL).toHaveBeenCalledTimes(2);
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:schedule');
   });
 

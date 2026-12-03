@@ -81,21 +81,24 @@ export class TournamentPlanningPageComponent implements OnInit {
     this.save('schedule', { courtCount: this.courtCount });
   }
 
-  protected teamLabel(registrationId: string): string {
+  protected teamLabel(registrationId: string, separator = ' + '): string {
     const team = this.state()?.roster.teams.find((item) => item.registrationId === registrationId);
-    return team?.players.map((player) => player.name).join(' + ') ?? registrationId;
+    return team?.players.map((player) => player.name).join(separator) ?? registrationId;
   }
 
   protected exportSchedule() {
-    const schedule = this.state()?.draw?.schedule;
-    if (!schedule?.length || this.saving() || this.isLoading()) return;
+    const draw = this.state()?.draw;
+    if (!draw?.schedule.length || this.saving() || this.isLoading()) return;
 
     const rows = [
-      ['Time slot', 'Court', 'Pool', 'Team 1', 'Team 2'],
-      ...schedule.flatMap((slot) => slot.matches.map((match) => [
-        String(slot.number), String(match.courtNumber), String(match.poolNumber),
-        this.teamLabel(match.teamOneId), this.teamLabel(match.teamTwoId),
-      ])),
+      ['Time Slot', ...Array.from({ length: draw.courtCount }, (_, index) => `Court ${index + 1}`)],
+      ...draw.schedule.map((slot) => {
+        const matches = Array.from({ length: draw.courtCount }, () => '');
+        for (const match of slot.matches) {
+          matches[match.courtNumber - 1] = `${this.teamLabel(match.teamOneId, '/')} VS ${this.teamLabel(match.teamTwoId, '/')}`;
+        }
+        return [String(slot.number), ...matches];
+      }),
     ];
     downloadTournamentCsv(rows, `tournament-${this.tournamentId}-schedule.csv`);
   }
