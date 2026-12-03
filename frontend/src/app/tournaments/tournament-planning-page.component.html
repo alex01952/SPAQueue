@@ -67,6 +67,9 @@
         @if (!validCount(courtCount)) { <p class="notice error">Choose a positive whole number of courts.</p> }
         @if (draw.schedule.length) {
           <p class="hint">{{ matchCount() }} matches · {{ draw.schedule.length }} time slots · {{ draw.courtCount }} courts</p>
+          <div class="controls">
+            <button type="button" class="quiet-button" [disabled]="!!saving()" (click)="exportSchedule()">Export schedule CSV</button>
+          </div>
           <div class="schedule-list">
             @for (slot of draw.schedule; track slot.number) {
               <section class="schedule-slot">

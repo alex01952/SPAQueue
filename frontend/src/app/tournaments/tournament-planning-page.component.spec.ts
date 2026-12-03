@@ -42,6 +42,7 @@ describe('TournamentPlanningPageComponent', () => {
   afterEach(() => {
     http.verify();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   function flushLoad() {
@@ -109,6 +110,66 @@ describe('TournamentPlanningPageComponent', () => {
     expect(fixture.componentInstance['poolCount']).toBe(2);
     expect(fixture.componentInstance['courtCount']).toBe(2);
     expect(fixture.nativeElement.querySelectorAll('.pool-card')).toHaveLength(2);
+  });
+
+  it('exports all saved matches as escaped CSV with the displayed team names', async () => {
+    const createObjectURL = vi.fn((_blob: Blob) => 'blob:schedule');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    state = savedState();
+    state.roster.teams[0].players[0].name = '=Player, "One"';
+    state.draw!.schedule = [
+      { number: 1, matches: [
+        { courtNumber: 1, poolNumber: 1, teamOneId: 'team-0', teamTwoId: 'team-1' },
+        { courtNumber: 2, poolNumber: 2, teamOneId: 'team-2', teamTwoId: 'team-3' },
+      ] },
+      { number: 2, matches: [
+        { courtNumber: 1, poolNumber: 1, teamOneId: 'team-1', teamTwoId: 'team-0' },
+      ] },
+    ];
+    flushLoad();
+    const button = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')]
+      .find((item) => item.textContent?.includes('Export schedule CSV'))!;
+    button.click();
+
+    expect(click).toHaveBeenCalledTimes(1);
+    const blob = createObjectURL.mock.calls[0][0];
+    expect(blob.type).toBe('text/csv;charset=utf-8');
+    const csv = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    });
+    expect(csv).toContain('"Time slot","Court","Pool","Team 1","Team 2"');
+    expect(csv).toContain(`"1","1","1","'=Player, ""One"" + Player 0-1 + Player 0-2 + Player 0-3","Player 1-0`);
+    expect(csv).toContain('"1","2","2","Player 2-0');
+    expect(csv).toContain('"2","1","1","Player 1-0');
+    expect(csv.split('\r\n')).toHaveLength(5);
+    expect((click.mock.instances[0] as HTMLAnchorElement).download).toBe('tournament-event-1-schedule.csv');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:schedule');
+  });
+
+  it('only offers export for a saved schedule and disables it while saving', () => {
+    state = savedState();
+    flushLoad();
+    const exportButton = () => [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')]
+      .find((item) => item.textContent?.includes('Export schedule CSV'));
+    expect(exportButton()).toBeUndefined();
+    state.draw!.schedule = [{ number: 1, matches: [
+      { courtNumber: 1, poolNumber: 1, teamOneId: 'team-0', teamTwoId: 'team-1' },
+    ] }];
+    fixture.componentInstance['state'].set({ ...state });
+    fixture.detectChanges();
+    expect(exportButton()?.disabled).toBe(false);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fixture.componentInstance['generateSchedule']();
+    const request = http.expectOne((item) => item.url.endsWith('/planning/schedule'));
+    fixture.detectChanges();
+    expect(exportButton()?.disabled).toBe(true);
+    request.flush(state);
   });
 
   it('rejects invalid counts and disables actions during saving', () => {

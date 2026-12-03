@@ -4,6 +4,7 @@ import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { getApiBaseUrl } from '../api-base-url';
+import { downloadTournamentCsv } from './tournament-csv';
 import type { TournamentPlanningState } from './tournament.types';
 
 @Component({
@@ -83,6 +84,20 @@ export class TournamentPlanningPageComponent implements OnInit {
   protected teamLabel(registrationId: string): string {
     const team = this.state()?.roster.teams.find((item) => item.registrationId === registrationId);
     return team?.players.map((player) => player.name).join(' + ') ?? registrationId;
+  }
+
+  protected exportSchedule() {
+    const schedule = this.state()?.draw?.schedule;
+    if (!schedule?.length || this.saving() || this.isLoading()) return;
+
+    const rows = [
+      ['Time slot', 'Court', 'Pool', 'Team 1', 'Team 2'],
+      ...schedule.flatMap((slot) => slot.matches.map((match) => [
+        String(slot.number), String(match.courtNumber), String(match.poolNumber),
+        this.teamLabel(match.teamOneId), this.teamLabel(match.teamTwoId),
+      ])),
+    ];
+    downloadTournamentCsv(rows, `tournament-${this.tournamentId}-schedule.csv`);
   }
 
   private save(action: 'pools' | 'schedule', count: { poolCount: number } | { courtCount: number }) {
