@@ -3,9 +3,11 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { forkJoin } from 'rxjs';
+import { firstValueFrom, forkJoin } from 'rxjs';
 import { getApiBaseUrl } from '../api-base-url';
 import { isGoldMembershipActive } from '../gold-membership';
+import { parseParticipants } from '../open-play/open-play-players';
+import { matchParticipantsToMembers } from '../open-play/participant-import';
 
 type PointSource = 'OpenPlayParticipation' | 'CourtRental' | 'CustomAward';
 interface PointMember {
@@ -33,6 +35,20 @@ interface History {
   awards: PointAward[];
   continuationToken: string | null;
 }
+interface ListMember {
+  memberId: string;
+  name: string;
+  reClubId?: string;
+  goldMembershipExpiresOn?: string | null;
+}
+interface ListReview {
+  source: string;
+  nameCount: number;
+  candidates: ListMember[];
+  notGold: string[];
+  unmatched: string[];
+}
+type ListAwardStatus = 'awarded' | 'duplicate';
 
 @Component({
   selector: 'app-member-points-page',
@@ -62,6 +78,19 @@ export class MemberPointsPageComponent implements OnInit {
     OpenPlayParticipation: 'Open Play Participation', CourtRental: 'Court Rental', CustomAward: 'Custom Award',
   };
   protected form = this.emptyForm();
+  protected readonly listReview = signal<ListReview | null>(null);
+  protected readonly listSelectedIds = signal<string[]>([]);
+  protected readonly listStatus = signal<Record<string, ListAwardStatus>>({});
+  protected readonly listActivityDate = signal(this.today);
+  protected readonly listScheduleName = signal('');
+  protected readonly listBusy = signal(false);
+  protected readonly listAttempted = signal(false);
+  protected readonly listError = signal('');
+  protected readonly listMessage = signal('');
+  protected readonly listPendingIds = computed(() =>
+    this.listSelectedIds().filter((memberId) => !this.listStatus()[memberId]));
+  private readonly listRequestIds = new Map<string, string>();
+  private listReadVersion = 0;
   private pendingRequest: { fingerprint: string; requestId: string } | null = null;
   private historyVersion = 0;
 
@@ -155,7 +184,7 @@ export class MemberPointsPageComponent implements OnInit {
 
   protected save() {
     const member = this.selected();
-    if (!member || this.saving() || this.loadingHistory()) return;
+    if (!member || this.saving() || this.loadingHistory() || this.listBusy()) return;
     this.error.set('');
     this.message.set('');
     if (!isGoldMembershipActive(member.goldMembershipExpiresOn)) {
@@ -194,6 +223,138 @@ export class MemberPointsPageComponent implements OnInit {
           (uncertain ? ' The award may have been recorded. Retry with unchanged details; the same request ID prevents a duplicate. Check history before starting another award.' : ''));
       },
     });
+  }
+
+  protected async readParticipantList(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || this.listBusy() || this.saving()) return;
+    const version = ++this.listReadVersion;
+    this.clearParticipantList();
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      if (version === this.listReadVersion) this.listError.set('Unable to read this file. Choose a text file and try again.');
+      return;
+    }
+    if (version !== this.listReadVersion) return;
+    const names = parseParticipants(text);
+    if (!names.length) {
+      this.listError.set('No numbered players were found under a Participants section.');
+      return;
+    }
+    this.listBusy.set(true);
+    try {
+      const members = await firstValueFrom(this.http.get<ListMember[]>(
+        `${getApiBaseUrl()}/open-play/members`, { withCredentials: true },
+      ).pipe(takeUntilDestroyed(this.destroyRef)));
+      if (version !== this.listReadVersion) return;
+      if (!Array.isArray(members)) throw new Error('Invalid member directory');
+      const candidates = new Map<string, ListMember>();
+      const notGold: string[] = [];
+      const unmatched: string[] = [];
+      for (const { name, matches } of matchParticipantsToMembers(names, members)) {
+        if (!matches.length) unmatched.push(name);
+        for (const member of matches) {
+          if (isGoldMembershipActive(member.goldMembershipExpiresOn)) candidates.set(member.memberId, member);
+          else notGold.push(member.name === name ? name : `${name} (${member.name})`);
+        }
+      }
+      const review = { source: file.name, nameCount: names.length, candidates: [...candidates.values()], notGold, unmatched };
+      this.listReview.set(review);
+      this.listSelectedIds.set(review.candidates.map((member) => member.memberId));
+    } catch (error) {
+      if (version === this.listReadVersion) {
+        this.listError.set(error instanceof HttpErrorResponse
+          ? this.apiError(error, 'Unable to load members to match the list. Try uploading the file again.')
+          : 'Unable to load members to match the list. Try uploading the file again.');
+      }
+    } finally {
+      if (version === this.listReadVersion) this.listBusy.set(false);
+    }
+  }
+
+  protected clearParticipantList() {
+    if (this.listBusy()) return;
+    this.listReview.set(null);
+    this.listSelectedIds.set([]);
+    this.listStatus.set({});
+    this.listAttempted.set(false);
+    this.listError.set('');
+    this.listMessage.set('');
+    this.listRequestIds.clear();
+  }
+
+  protected isListMemberSelected(memberId: string) {
+    return this.listSelectedIds().includes(memberId);
+  }
+
+  protected toggleListMember(memberId: string, selected: boolean) {
+    if (this.listBusy() || this.listStatus()[memberId]) return;
+    this.listSelectedIds.update((ids) => selected
+      ? ids.includes(memberId) ? ids : [...ids, memberId]
+      : ids.filter((id) => id !== memberId));
+  }
+
+  protected async awardParticipantList() {
+    const review = this.listReview();
+    const activityDate = this.listActivityDate();
+    const scheduleName = this.listScheduleName().trim();
+    const memberIds = this.listPendingIds();
+    if (!review || this.listBusy() || this.saving() || !memberIds.length) return;
+    this.listError.set('');
+    this.listMessage.set('');
+    if (!activityDate || !scheduleName) {
+      this.listError.set('Enter the date earned and the Open Play schedule name.');
+      return;
+    }
+    this.listBusy.set(true);
+    this.listAttempted.set(true);
+    let awarded = 0;
+    let duplicates = 0;
+    try {
+      for (const memberId of memberIds) {
+        const key = `${memberId}|${activityDate}|${scheduleName}`;
+        const requestId = this.listRequestIds.get(key) ?? crypto.randomUUID();
+        this.listRequestIds.set(key, requestId);
+        let status: ListAwardStatus;
+        try {
+          await firstValueFrom(this.http.post<PointAward>(
+            `${getApiBaseUrl()}/member-points/${encodeURIComponent(memberId)}`,
+            {
+              requestId, source: 'CustomAward', activityDate, scheduleName, points: 1,
+              reason: `Open Play participation list: ${scheduleName}`,
+            },
+            { withCredentials: true },
+          ).pipe(takeUntilDestroyed(this.destroyRef)));
+          status = 'awarded';
+          awarded++;
+        } catch (error) {
+          if (!(error instanceof HttpErrorResponse) || error.status !== 409 ||
+            !this.apiError(error, '').includes('already been awarded')) throw error;
+          status = 'duplicate';
+          duplicates++;
+        }
+        this.listStatus.update((current) => ({ ...current, [memberId]: status }));
+      }
+      this.listMessage.set(this.listSummary(awarded, duplicates));
+    } catch (error) {
+      const uncertain = !(error instanceof HttpErrorResponse) || error.status === 0 || error.status >= 500;
+      const summary = awarded || duplicates ? `${this.listSummary(awarded, duplicates)} ` : '';
+      this.listError.set(`${summary}${error instanceof HttpErrorResponse ? this.apiError(error, 'Unable to award points.') : 'Unable to award points.'}` +
+        (uncertain ? ' The last award may have been recorded. Retry safely; the same request IDs prevent duplicates.' : ' Remaining selected members were not awarded.'));
+    } finally {
+      this.listBusy.set(false);
+      const selected = this.selected();
+      if (selected && memberIds.includes(selected.memberId)) this.loadHistory();
+    }
+  }
+
+  private listSummary(awarded: number, duplicates: number) {
+    return `Awarded 1 point to ${awarded} member${awarded === 1 ? '' : 's'}.` +
+      (duplicates ? ` ${duplicates} member${duplicates === 1 ? ' was' : 's were'} already awarded for this date and schedule.` : '');
   }
 
   private apiError(error: HttpErrorResponse, fallback: string) {

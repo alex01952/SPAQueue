@@ -80,6 +80,7 @@ describe('HomePageComponent', () => {
       'My points & rewards',
       'Open Play leaderboard',
       'Gold membership',
+      'Workshops',
       'Logout',
     ]);
     expect(routes).toEqual([
@@ -94,6 +95,7 @@ describe('HomePageComponent', () => {
       '/my-rewards',
       '/open-play-leaderboard',
       '/gold-membership',
+      '/workshops',
     ]);
   });
 
@@ -117,7 +119,7 @@ describe('HomePageComponent', () => {
     }
     expect(Array.from(compiled.querySelectorAll('.menu-index')).map(
       (item) => item.textContent?.trim(),
-    )).toEqual(Array.from({ length: 16 }, (_, index) => String(index + 1).padStart(2, '0')));
+    )).toEqual(Array.from({ length: 17 }, (_, index) => String(index + 1).padStart(2, '0')));
   });
 
   it.each(['member', 'club-owner', 'balance-staff'] as const)(

@@ -310,8 +310,9 @@ describe('Manual member points', () => {
   it('accepts custom positive points and a reason without fixed-point configuration', async () => {
     delete process.env.Open_Play_Point;
     delete process.env.Court_Rental_Point;
+    const { scheduleName: _unused, ...unscheduled } = input;
     const custom = {
-      ...input,
+      ...unscheduled,
       source: 'CustomAward',
       points: 7,
       reason: ' Volunteer recognition ',
@@ -324,6 +325,41 @@ describe('Manual member points', () => {
     });
     await service.award('token', 'player', custom);
     expect(rows.get('player|balance')?.Balance).toBe(7);
+  });
+
+  it('limits scheduled custom awards to one award per member, date and schedule, including Open Play participation', async () => {
+    delete process.env.Open_Play_Point;
+    const listAward = {
+      ...input,
+      source: 'CustomAward',
+      points: 1,
+      reason: 'Open Play participation list: Morning Open Play',
+    };
+    expect(await service.award('token', 'player', listAward)).toMatchObject({
+      points: 1,
+      source: 'CustomAward',
+      scheduleName: 'Morning Open Play',
+    });
+    await expect(
+      service.award('token', 'player', {
+        ...listAward,
+        requestId: anotherRequest,
+        scheduleName: ' morning  OPEN play ',
+      }),
+    ).rejects.toThrow('already been awarded');
+    process.env.Open_Play_Point = '10';
+    await expect(
+      service.award('token', 'player', {
+        ...input,
+        requestId: '00000000-0000-4000-8000-000000000003',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await service.award('token', 'player', {
+      ...listAward,
+      requestId: '00000000-0000-4000-8000-000000000004',
+      scheduleName: 'Evening',
+    });
+    expect(rows.get('player|balance')?.Balance).toBe(2);
   });
 
   it.each([null, '2026-10-30'])(

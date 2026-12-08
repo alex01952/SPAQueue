@@ -3,10 +3,18 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { getApiBaseUrl } from '../api-base-url';
 import { AuthenticatedMember, MemberAuthService } from '../member-auth.service';
 import { calculatePlayerRpgStats } from './player-rpg-stats';
 import { isGoldMembershipActive } from '../gold-membership';
+
+type RatingSource = 'self' | 'workshops';
+
+interface WorkshopRatingSummary {
+  skills: Record<string, number>;
+  assessedWorkshopCount: number;
+}
 
 interface MemberSkill {
   name: string;
@@ -35,6 +43,8 @@ export class MemberProfilePageComponent implements OnInit {
   protected readonly isLoading = signal(true);
   protected readonly errorMessage = signal('');
   protected readonly isAdmin = computed(() => this.auth.member()?.role === 'admin');
+  protected readonly adminToolsEnabled = signal(true);
+  protected readonly showAdminTools = computed(() => this.isAdmin() && this.adminToolsEnabled());
   protected readonly isGoldMembershipActive = isGoldMembershipActive;
   protected readonly membershipTerm = signal('year');
   protected readonly customExpiry = signal('');
@@ -45,13 +55,28 @@ export class MemberProfilePageComponent implements OnInit {
   protected readonly selectedEmailTemplate = signal('');
   protected readonly isLoadingEmailTemplates = signal(false);
   protected readonly emailTemplatesError = signal('');
+  protected readonly identifiersReclub = signal('');
+  protected readonly identifiersDupr = signal('');
+  protected readonly isSavingIdentifiers = signal(false);
+  protected readonly identifiersError = signal('');
+  protected readonly identifiersMessage = signal('');
   protected get today() { return new Date().toISOString().slice(0, 10); }
   protected readonly profileValidations = signal<PlayerProfileValidation[]>([]);
   protected readonly profileValidationsError = signal('');
   private readonly selectedMemberId = signal<string | null>(null);
   protected readonly isOwnProfile = computed(() => !this.selectedMemberId());
+  protected readonly ratingSource = signal<RatingSource>('self');
+  protected readonly workshopRatings = signal<WorkshopRatingSummary | null>(null);
+  protected readonly isLoadingWorkshopRatings = signal(false);
+  protected readonly workshopRatingsError = signal('');
+  private workshopRatingsRequest?: Subscription;
+  private readonly activeSkillRatings = computed<Record<string, number | null>>(() =>
+    this.ratingSource() === 'workshops'
+      ? this.workshopRatings()?.skills ?? {}
+      : this.member()?.skills ?? {},
+  );
   protected readonly skills = computed<MemberSkill[]>(() =>
-    Object.entries(this.member()?.skills ?? {})
+    Object.entries(this.activeSkillRatings())
       .filter((entry): entry is [string, number] => typeof entry[1] === 'number')
       .map(([name, rating]) => ({
         name: name
@@ -87,10 +112,11 @@ export class MemberProfilePageComponent implements OnInit {
     return (2 + normalizedAverage * 0.3).toFixed(1);
   });
   protected readonly rpgStats = computed(() =>
-    calculatePlayerRpgStats(this.member()?.skills),
+    calculatePlayerRpgStats(this.activeSkillRatings()),
   );
   protected readonly skillCategory = computed(() => {
     if (!this.skills().length) return null;
+    if (this.ratingSource() === 'workshops' && !this.workshopRatings()?.assessedWorkshopCount) return null;
 
     const total = this.skills().reduce(
       (sum, skill) => sum + Math.min(Math.max(skill.rating, 0), 10),
@@ -112,13 +138,15 @@ export class MemberProfilePageComponent implements OnInit {
         this.membershipError.set('');
         this.membershipMessage.set('');
         this.selectedEmailTemplate.set('');
+        this.identifiersError.set('');
+        this.identifiersMessage.set('');
 
         if (memberId) {
           this.loadMemberProfile(memberId);
           return;
         }
 
-        this.member.set(this.auth.member());
+        this.setMember(this.auth.member());
         this.loadProfileValidations(this.auth.member()?.memberId ?? '');
         this.errorMessage.set('');
         this.isLoading.set(false);
@@ -203,6 +231,88 @@ export class MemberProfilePageComponent implements OnInit {
     });
   }
 
+  protected saveIdentifiers() {
+    const member = this.member();
+    if (!member || !this.isAdmin() || this.isSavingIdentifiers()) return;
+    const reClubId = this.identifiersReclub().trim();
+    const duprId = this.identifiersDupr().trim();
+    this.identifiersError.set('');
+    this.identifiersMessage.set('');
+    this.isSavingIdentifiers.set(true);
+    this.http.patch<{ memberId: string; reClubId: string; duprId: string }>(
+      `${getApiBaseUrl()}/members/${encodeURIComponent(member.memberId)}/profile`,
+      { reClubId, duprId },
+      { withCredentials: true },
+    ).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => {
+        if (this.member()?.memberId === member.memberId) {
+          this.setMember({ ...member, reClubId: result.reClubId, duprId: result.duprId });
+          this.identifiersMessage.set('Reclub Name and DUPR ID saved.');
+        }
+        const authenticatedMember = this.auth.member();
+        if (authenticatedMember?.memberId === member.memberId) {
+          this.auth.updateAuthenticatedMember({ ...authenticatedMember, reClubId: result.reClubId, duprId: result.duprId });
+        }
+        this.isSavingIdentifiers.set(false);
+      },
+      error: (error: HttpErrorResponse) => {
+        if (this.member()?.memberId === member.memberId) {
+          this.identifiersError.set(
+            typeof error.error?.message === 'string' ? error.error.message
+              : 'Unable to save Reclub Name and DUPR ID. Please try again.',
+          );
+        }
+        this.isSavingIdentifiers.set(false);
+      },
+    });
+  }
+
+  private setMember(member: AuthenticatedMember | null) {
+    if (member?.memberId !== this.member()?.memberId) this.resetWorkshopRatings();
+    this.member.set(member);
+    this.identifiersReclub.set(member?.reClubId ?? '');
+    this.identifiersDupr.set(member?.duprId ?? '');
+  }
+
+  private resetWorkshopRatings() {
+    this.workshopRatingsRequest?.unsubscribe();
+    this.ratingSource.set('self');
+    this.workshopRatings.set(null);
+    this.workshopRatingsError.set('');
+    this.isLoadingWorkshopRatings.set(false);
+  }
+
+  protected selectRatingSource(source: RatingSource) {
+    this.ratingSource.set(source);
+    if (source === 'workshops' && !this.workshopRatings() && !this.isLoadingWorkshopRatings()) {
+      this.loadWorkshopRatings();
+    }
+  }
+
+  protected loadWorkshopRatings() {
+    const memberId = this.member()?.memberId;
+    if (!memberId) return;
+    this.workshopRatingsRequest?.unsubscribe();
+    this.isLoadingWorkshopRatings.set(true);
+    this.workshopRatingsError.set('');
+    this.workshopRatingsRequest = this.http
+      .get<WorkshopRatingSummary>(
+        `${getApiBaseUrl()}/workshops/members/${encodeURIComponent(memberId)}/ratings`,
+        { withCredentials: true },
+      )
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (summary) => {
+          this.workshopRatings.set(summary);
+          this.isLoadingWorkshopRatings.set(false);
+        },
+        error: () => {
+          this.workshopRatingsError.set('Unable to load workshop ratings. Please try again.');
+          this.isLoadingWorkshopRatings.set(false);
+        },
+      });
+  }
+
   private loadMemberProfile(memberId: string) {
     this.isLoading.set(true);
     this.errorMessage.set('');
@@ -215,7 +325,7 @@ export class MemberProfilePageComponent implements OnInit {
       )
       .subscribe({
         next: (member) => {
-          this.member.set(member);
+          this.setMember(member);
           this.loadProfileValidations(member.memberId);
           this.isLoading.set(false);
         },

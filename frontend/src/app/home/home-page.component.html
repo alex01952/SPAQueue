@@ -101,9 +101,17 @@
       </span>
       <span class="menu-arrow" aria-hidden="true">&rarr;</span>
     </a>
+    <a routerLink="/workshops" class="menu-item">
+      <span class="menu-index">12</span>
+      <span class="menu-copy">
+        <strong>Workshops</strong>
+        <small>Enroll in active workshops and view your workshop ratings and feedback.</small>
+      </span>
+      <span class="menu-arrow" aria-hidden="true">&rarr;</span>
+    </a>
     @if (member()?.role === 'admin' || member()?.role === 'balance-staff') {
       <a routerLink="/member-points" class="menu-item">
-        <span class="menu-index">12</span>
+        <span class="menu-index">13</span>
         <span class="menu-copy">
           <strong>Member points</strong>
           <small>Award Gold member points and review activity history.</small>
@@ -111,7 +119,7 @@
         <span class="menu-arrow" aria-hidden="true">&rarr;</span>
       </a>
       <a routerLink="/member-balances" class="menu-item">
-        <span class="menu-index">13</span>
+        <span class="menu-index">14</span>
         <span class="menu-copy">
           <strong>Member balances</strong>
           <small>Manage balances and email unpaid balance reminders.</small>
@@ -119,7 +127,7 @@
         <span class="menu-arrow" aria-hidden="true">&rarr;</span>
       </a>
       <a routerLink="/redemptions" class="menu-item">
-        <span class="menu-index">14</span>
+        <span class="menu-index">15</span>
         <span class="menu-copy">
           <strong>Reward redemptions</strong>
           <small>Track and mark redeemed rewards as used.</small>
@@ -130,7 +138,7 @@
 
     @if (member()?.role === 'admin') {
       <a routerLink="/admin" class="menu-item">
-        <span class="menu-index">15</span>
+        <span class="menu-index">16</span>
         <span class="menu-copy">
           <strong>Admin</strong>
           <small>Rewards store, announcements, approvals, and club administration.</small>
@@ -141,7 +149,7 @@
 
     @if (member()?.role === 'balance-staff') {
       <a routerLink="/open-play-matching" class="menu-item">
-        <span class="menu-index">15</span>
+        <span class="menu-index">16</span>
         <span class="menu-copy">
           <strong>Open Play matching</strong>
           <small>Manage the Open Play roster, sessions, and Gold member point review.</small>
@@ -149,7 +157,7 @@
         <span class="menu-arrow" aria-hidden="true">&rarr;</span>
       </a>
       <a routerLink="/open-play-import-presets" class="menu-item">
-        <span class="menu-index">16</span>
+        <span class="menu-index">17</span>
         <span class="menu-copy">
           <strong>Open Play import presets</strong>
           <small>Manage default categories and genders for imported players.</small>
@@ -165,7 +173,7 @@
       (click)="logout()"
     >
       <span class="menu-index">{{
-        member()?.role === 'balance-staff' ? '17' : member()?.role === 'admin' ? '16' : '12'
+        member()?.role === 'balance-staff' ? '18' : member()?.role === 'admin' ? '17' : '13'
       }}</span>
       <span class="menu-copy">
         <strong>{{ isLoggingOut() ? 'Logging out...' : 'Logout' }}</strong>

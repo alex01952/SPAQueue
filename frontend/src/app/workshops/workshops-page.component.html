@@ -1,0 +1,69 @@
+<main class="workshops-shell">
+  <h1>Workshops</h1>
+  <p>Join coaching workshops and review the feedback from your coaches.</p>
+
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  @if (message()) { <p class="success" role="status">{{ message() }}</p> }
+
+  @if (loading()) {
+    <p>Loading workshops...</p>
+  } @else {
+    <section aria-labelledby="active-title">
+      <h2 id="active-title">Active workshops</h2>
+      @for (workshop of activeWorkshops(); track workshop.workshopId) {
+        <div class="participant-row">
+          <span>
+            <strong>{{ workshop.name }}</strong>
+            <small>{{ workshop.startDate }}@if (workshop.endDate) { – {{ workshop.endDate }} }</small>
+            @if (workshop.description) { <small>{{ workshop.description }}</small> }
+          </span>
+          @switch (workshop.enrollmentStatus) {
+            @case ('Approved') { <span class="status active">Enrolled</span> }
+            @case ('Pending') { <span class="status completed">Awaiting approval</span> }
+            @default {
+              <button type="button" [disabled]="!!enrollingId()" (click)="enroll(workshop)">
+                {{ enrollingId() === workshop.workshopId ? 'Requesting...' : workshop.enrollmentStatus === 'Declined' ? 'Request again' : 'Enroll' }}
+              </button>
+            }
+          }
+        </div>
+      } @empty {
+        <p>There are no active workshops right now.</p>
+      }
+    </section>
+
+    <section aria-labelledby="ratings-title">
+      <h2 id="ratings-title">My workshop ratings</h2>
+      @for (item of myWorkshops(); track item.workshop.workshopId) {
+        <article class="assessment">
+          <h3>
+            {{ item.workshop.name }}
+            <span class="status" [class.active]="item.workshop.status === 'Active'" [class.completed]="item.workshop.status === 'Completed'">{{ item.workshop.status }}</span>
+          </h3>
+          @if (item.ratedAt) {
+            <p><strong>Current level:</strong> {{ item.level || 'Not assessed' }}</p>
+            @if (ratedSkills(item.skills).length) {
+              <ul class="skill-list" aria-label="Skill ratings">
+                @for (skill of ratedSkills(item.skills); track skill.key) {
+                  <li><span>{{ skill.label }}</span><strong>{{ skill.value }}/10</strong></li>
+                }
+              </ul>
+            }
+            @if (item.generalFeedback) {
+              <h4>General feedback</h4>
+              <p class="feedback">{{ item.generalFeedback }}</p>
+            }
+            @if (item.areasOfImprovement) {
+              <h4>Areas of improvement</h4>
+              <p class="feedback">{{ item.areasOfImprovement }}</p>
+            }
+          } @else {
+            <p>Your coach has not posted ratings for this workshop yet.</p>
+          }
+        </article>
+      } @empty {
+        <p>You have no workshop ratings yet. Ratings appear after an admin approves your enrollment and assesses you.</p>
+      }
+    </section>
+  }
+</main>

@@ -93,12 +93,56 @@
 .membership-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .membership-hint { font-size: .78rem; color: var(--text-secondary); }
 
+.admin-view-toggle {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: .64rem;
+  opacity: .55;
+  cursor: pointer;
+}
+.admin-view-toggle:hover,
+.admin-view-toggle:focus-within { opacity: 1; }
+.admin-view-toggle input {
+  appearance: none;
+  position: relative;
+  width: 22px;
+  height: 12px;
+  margin: 0;
+  background: rgba(103, 70, 41, .25);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color .15s;
+}
+.admin-view-toggle input::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 8px;
+  height: 8px;
+  background: #fff;
+  border-radius: 50%;
+  transition: transform .15s;
+}
+.admin-view-toggle input:checked { background: #3f8c55; }
+.admin-view-toggle input:checked::after { transform: translateX(10px); }
+.admin-view-toggle input:focus-visible { outline: 2px solid #3f8c55; outline-offset: 2px; }
+
 .rpg-panel h2 {
   font-size: 1.25rem;
   line-height: 1.1;
 }
 
 .player-class-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.rating-tabs { display: flex; gap: 4px; margin-bottom: 12px; padding: 3px; background: rgba(103, 70, 41, .08); border-radius: 8px; }
+.rating-tabs button { flex: 1 1 0; padding: 7px 8px; color: var(--text-secondary); font: inherit; font-size: .74rem; font-weight: 700; background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+.rating-tabs button.active { color: #fff9f1; background: #3f8c55; }
+.rating-source-note { margin-bottom: 10px; color: var(--text-secondary); font-size: .72rem; }
+.rating-source-note.error { color: #9e3e2b; }
+.retry-link { padding: 0; color: inherit; font: inherit; text-decoration: underline; background: none; border: 0; cursor: pointer; }
 .skill-category { padding: 4px 8px; color: #356b3e; background: rgba(76, 140, 87, .14); border: 1px solid rgba(63, 140, 85, .2); border-radius: 6px; font-size: .72rem; font-weight: 700; }
 
 .job-caption {

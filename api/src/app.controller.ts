@@ -34,8 +34,10 @@ import type {
   MemberDirectoryEntry,
   MemberAccountDetails,
   MemberContact,
+  MemberBirthday,
   MemberProfileUpdateInput,
   MemberRoleUpdateResult,
+  MemberIdentifiersUpdateResult,
   PendingMemberRegistration,
   MemberRegistrationApprovalResult,
   MemberBalance,
@@ -78,6 +80,18 @@ export class AppController {
   private readonly memberSessionCookieName = 'spaqueue_member_session';
 
   constructor(private readonly appService: AppService) {}
+
+  @Get('admin/member-birthdays')
+  @Header('Cache-Control', 'private, no-store')
+  getMemberBirthdays(
+    @Headers('cookie') cookieHeader = '',
+    @Query('month') month: unknown = '',
+  ): Promise<MemberBirthday[]> {
+    return this.appService.getMemberBirthdays(
+      this.readCookie(cookieHeader, this.memberSessionCookieName),
+      month,
+    );
+  }
 
   @Get('admin/member-contacts')
   @Header('Cache-Control', 'private, no-store')
@@ -1054,6 +1068,20 @@ export class AppController {
       this.readCookie(cookieHeader, this.memberSessionCookieName),
       memberId,
       role,
+    );
+  }
+
+  @Patch('members/:memberId/profile')
+  @Header('Cache-Control', 'private, no-store')
+  updateMemberIdentifiers(
+    @Param('memberId') memberId: string,
+    @Body() input: unknown,
+    @Headers('cookie') cookieHeader = '',
+  ): Promise<MemberIdentifiersUpdateResult> {
+    return this.appService.updateMemberIdentifiersByAdmin(
+      this.readCookie(cookieHeader, this.memberSessionCookieName),
+      memberId,
+      input,
     );
   }
 

@@ -43,6 +43,8 @@ Member Home groups administrator-only destinations under **Admin** (`/admin`), i
 
 **Member points** and **Member balances** remain on Member Home for both admins and balance staff. **My points & rewards** remains on Member Home for all members. Existing destination URLs continue to work, and admin destinations include an **Admin** breadcrumb for returning to the grouped menu.
 
+**Member birthdays** (`/member-birthdays`) is available under **Admin**. The month selector defaults to the current month in the admin's local time. It lists all approved, email-verified members with a recorded birthday in the selected month, ordered by day of the month, then name. Each member shows their profile picture (or initial) as an icon, and selecting a member opens their profile in the existing profile popup. February includes February 29 birthdays regardless of the current year. Members without a recorded birthday are omitted. The admin-only `GET /admin/member-birthdays?month=1` endpoint accepts months 1–12, disables caching, and returns member IDs, names, profile image URLs, and birthday days without birth years.
+
 ## Open Play roster
 
 Admins can prepare one shared roster under **Open Play matching** and select **Save changes** to persist it. The API uses `MEMBERS_AZURE_STORAGE_ACCOUNT` and `DefaultAzureCredential`; `OPEN_PLAY_AZURE_TABLE` defaults to `OpenPlay`. The table must already exist, and the API identity needs **Storage Table Data Contributor** access. Missing tables and storage errors are reported rather than treated as empty rosters.
@@ -100,6 +102,14 @@ The `balance-staff` account role can open **Member balances** (`/member-balances
 Select a member and click **Remind by email** to email all current unpaid balance records, dates, types, amounts and the total in PHP. Existing balances have no paid flag: settled records should be removed or adjusted using the existing controls. Credits/negative adjustments are included in the total; reminders require a positive outstanding total. The email uses the member's stored email address and existing Mailgun configuration (`MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `EMAIL_FROM`, optional `MAILGUN_BASE_URL`), and links to **My balances** using the existing public application URL.
 
 Each member can receive at most one reminder trigger in any **24-hour period**, shared across all admins, staff, tabs and API instances. The next allowed time is displayed in the staff member's local time. `GET /members/:memberId/balance-reminder` reads the cooldown; `POST /members/:memberId/balance-reminder` triggers delivery. Both require admin/balance-staff access. Reminder reservations are stored in the existing members table, partition `balance-reminders`, row key equal to the member ID; no new table or credentials are needed. Atomic creation/ETag updates prevent simultaneous triggers. The reservation is saved **before** contacting Mailgun, so a failed or uncertain delivery attempt also consumes the 24-hour window to prevent accidental duplicate emails. Delivery errors are surfaced explicitly and never reported as successful. Reload reminder status after an interrupted request to check its cooldown.
+
+## Workshops
+
+Admins open **Admin → Manage workshops** (`/workshop-management`) to create workshops (name, description, start date, optional end date), mark them **Completed** or reopen them as **Active**, add members directly, approve or decline enrollment requests, and assess approved participants. An assessment records 0–10 ratings for the same skills used in member profiles (unrated skills stay blank), a current level (Novice, Low Intermediate, Intermediate, High Intermediate, Advanced), general feedback, and areas of improvement. Workshop ratings never change a member's profile skills.
+
+Members open **Workshops** from Member Home (`/workshops`) to request enrollment in active workshops (pending until an admin approves; declined members may request again) and to view their ratings and feedback from both active and completed workshops.
+
+Workshop data uses a separate table in the `MEMBERS_AZURE_STORAGE_ACCOUNT` storage account. Set `WORKSHOPS_AZURE_TABLE=Workshops` (also the default); create the table before use and grant the API identity **Storage Table Data Contributor** access. Workshops are stored in partition `workshop` (row key = workshop ID) and enrollments/assessments in partition `enrollment` (row key = `<workshopId>:<memberId>`).
 
 ## Manual member points
 

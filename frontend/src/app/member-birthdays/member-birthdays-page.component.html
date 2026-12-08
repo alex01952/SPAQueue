@@ -1,0 +1,51 @@
+<main class="birthdays-shell">
+  <a routerLink="/admin">Back to Admin</a>
+  <header>
+    <p class="eyebrow">Administration</p>
+    <h1>Member birthdays</h1>
+    <p>Choose a month to view member birthdays, ordered by day.</p>
+  </header>
+
+  <div class="month-picker">
+    <label for="birthday-month">Birthday month</label>
+    <select id="birthday-month" #monthSelect
+      (change)="loadBirthdays(+monthSelect.value)">
+      @for (month of months; track month; let index = $index) {
+        <option [value]="index + 1" [selected]="selectedMonth() === index + 1">{{ month }}</option>
+      }
+    </select>
+  </div>
+
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+    <button type="button" (click)="loadBirthdays(selectedMonth())">Try again</button>
+  } @else if (loading()) {
+    <p role="status">Loading birthdays...</p>
+  } @else {
+    <section aria-labelledby="birthdays-heading">
+      <h2 id="birthdays-heading">{{ months[selectedMonth() - 1] }} birthdays ({{ members().length }})</h2>
+      @if (members().length) {
+        <ol class="birthday-list">
+          @for (member of members(); track member.memberId) {
+            <li>
+              <span class="birthday">{{ months[selectedMonth() - 1] }} {{ member.birthDay }}</span>
+              <button type="button" class="profile" (click)="profileMember.set(member)">
+                @if (member.profileImageUrl) {
+                  <img [src]="member.profileImageUrl" alt="" />
+                } @else {
+                  <span class="avatar" aria-hidden="true">{{ member.name.charAt(0).toUpperCase() }}</span>
+                }
+                <span><strong>{{ member.name }}</strong><small>View profile</small></span>
+              </button>
+            </li>
+          }
+        </ol>
+      } @else {
+        <p>No members have a birthday in {{ months[selectedMonth() - 1] }}.</p>
+      }
+    </section>
+  }
+  @if (profileMember(); as member) {
+    <app-member-profile-frame [memberId]="member.memberId" [memberName]="member.name" (closed)="profileMember.set(null)" />
+  }
+</main>

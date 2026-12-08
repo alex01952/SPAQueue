@@ -11,6 +11,36 @@ import { AuthenticatedMember, MemberAuthService, MemberRole } from '../member-au
 import { MemberProfilePageComponent } from './member-profile-page.component';
 
 describe('MemberProfilePageComponent', () => {
+  it('switches profile stats between self-ratings and the latest workshop ratings', async () => {
+    const { fixture, http } = await configure('viewed-member');
+    fixture.detectChanges();
+    http.expectOne('/members/viewed-member').flush({ ...currentMember, memberId: 'viewed-member', skills: { serve: 5 } });
+    http.expectOne('/members/viewed-member/profile-validations').flush([]);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const ratings = () => Array.from(element.querySelectorAll('.skill-heading'))
+      .map((row) => `${row.querySelector('span')?.textContent?.trim()} ${row.querySelector('strong')?.textContent?.trim()}`);
+    const tab = (label: string) => Array.from(element.querySelectorAll<HTMLButtonElement>('[role=tab]'))
+      .find((button) => button.textContent?.includes(label))!;
+    expect(tab('Self-rating').getAttribute('aria-selected')).toBe('true');
+    expect(ratings()).toEqual(['Serve 5/10']);
+
+    tab('Workshops').click();
+    fixture.detectChanges();
+    const request = http.expectOne('/workshops/members/viewed-member/ratings');
+    expect(request.request.withCredentials).toBe(true);
+    request.flush({ skills: { serve: 0, drive: 8, speedUp: 0 }, assessedWorkshopCount: 2 });
+    fixture.detectChanges();
+    expect(tab('Workshops').getAttribute('aria-selected')).toBe('true');
+    expect(ratings()).toEqual(['Serve 0/10', 'Drive 8/10', 'Speed Up 0/10']);
+    expect(element.textContent).toContain('Latest rating per skill from 2 assessed workshops.');
+
+    tab('Self-rating').click();
+    tab('Workshops').click();
+    fixture.detectChanges();
+    http.expectNone('/workshops/members/viewed-member/ratings');
+    http.verify();
+  });
   const currentMember = {
     memberId: 'current-member',
     name: 'Current Member',
@@ -197,12 +227,88 @@ describe('MemberProfilePageComponent', () => {
     fixture.detectChanges();
     expect(element.querySelector('.photo-panel.gold-member')).not.toBeNull();
     expect(element.querySelector('.membership-panel form')).toBeNull();
+    expect(element.querySelector('.admin-view-toggle')).toBeNull();
+    expect(element.textContent).not.toContain('Player identifiers');
     fixture.componentInstance['saveGoldMembership']();
     http.expectNone('/members/current-member/gold-membership');
     fixture.componentInstance['member'].update((member) => member && ({ ...member, goldMembershipExpiresOn: '2020-01-01' }));
     fixture.detectChanges();
     expect(element.querySelector('.photo-panel.gold-member')).toBeNull();
     expect(element.textContent).toContain('Expired on');
+    http.verify();
+  });
+
+  it('lets admins update another member\'s Reclub Name and DUPR ID', async () => {
+    const { fixture, http, updateAuthenticatedMember } = await configure('other-member', 'admin');
+    fixture.detectChanges();
+    http.expectOne('/admin/gold-membership/email-templates').flush([]);
+    http.expectOne('/members/other-member').flush({
+      ...currentMember, memberId: 'other-member', name: 'Other', duprId: 'OLD-DUPR', reClubId: 'OldName',
+    });
+    http.expectOne('/members/other-member/profile-validations').flush([]);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const [reclub, dupr] = Array.from(
+      element.querySelectorAll<HTMLInputElement>('section[aria-labelledby=identifiers-title] input'),
+    );
+    expect(reclub.value).toBe('OldName');
+    expect(dupr.value).toBe('OLD-DUPR');
+
+    reclub.value = ' NewName ';
+    reclub.dispatchEvent(new Event('input'));
+    dupr.value = '';
+    dupr.dispatchEvent(new Event('input'));
+    element.querySelector<HTMLFormElement>('section[aria-labelledby=identifiers-title] form')!
+      .dispatchEvent(new Event('submit', { cancelable: true }));
+    const save = http.expectOne('/members/other-member/profile');
+    expect(save.request.method).toBe('PATCH');
+    expect(save.request.withCredentials).toBe(true);
+    expect(save.request.body).toEqual({ reClubId: 'NewName', duprId: '' });
+    save.flush({ memberId: 'other-member', reClubId: 'NewName', duprId: '' });
+    fixture.detectChanges();
+    expect(element.textContent).toContain('Reclub Name and DUPR ID saved.');
+    expect(element.querySelector('.summary-strip')?.textContent).toContain('NewName');
+    expect(updateAuthenticatedMember).not.toHaveBeenCalled();
+
+    element.querySelector<HTMLFormElement>('section[aria-labelledby=identifiers-title] form')!
+      .dispatchEvent(new Event('submit', { cancelable: true }));
+    http.expectOne('/members/other-member/profile').flush(
+      { message: 'This Reclub Name is already used by another player.' },
+      { status: 409, statusText: 'Conflict' },
+    );
+    fixture.detectChanges();
+    expect(element.querySelector('[role=alert]')?.textContent).toContain('already used by another player');
+    http.verify();
+  });
+
+  it('lets admins switch to the member view and back with the admin toggle', async () => {
+    const { fixture, http } = await configure('other-member', 'admin');
+    fixture.detectChanges();
+    http.expectOne('/admin/gold-membership/email-templates').flush([]);
+    http.expectOne('/members/other-member').flush({
+      ...currentMember, memberId: 'other-member', name: 'Other', goldMembershipExpiresOn: '2099-12-31',
+    });
+    http.expectOne('/members/other-member/profile-validations').flush([]);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const toggle = element.querySelector<HTMLInputElement>('.admin-view-toggle input')!;
+    expect(toggle.checked).toBe(true);
+    expect(element.textContent).toContain('Gold membership');
+    expect(element.textContent).toContain('Player identifiers');
+
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(element.querySelector('.membership-panel')).toBeNull();
+    expect(element.textContent).not.toContain('Gold membership');
+    expect(element.textContent).not.toContain('Player identifiers');
+    expect(element.querySelector('.admin-view-toggle')).not.toBeNull();
+
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(element.querySelector('section[aria-labelledby=membership-title] form')).not.toBeNull();
+    expect(element.querySelector('section[aria-labelledby=identifiers-title]')).not.toBeNull();
     http.verify();
   });
 

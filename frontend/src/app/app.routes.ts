@@ -47,6 +47,13 @@ export const routes: Routes = [
     title: 'Member Contacts',
   },
   {
+    path: 'member-birthdays',
+    loadComponent: () => import('./member-birthdays/member-birthdays-page.component').then((module) => module.MemberBirthdaysPageComponent),
+    canActivate: [memberAuthGuard, memberRoleGuard],
+    data: { allowedRoles: ['admin'], breadcrumbParent: { label: 'Admin', route: '/admin' } },
+    title: 'Member Birthdays',
+  },
+  {
     path: 'member-role-management',
     loadComponent: () => import('./member-role-management/member-role-management-page.component').then((module) => module.MemberRoleManagementPageComponent),
     canActivate: [memberAuthGuard, memberRoleGuard],
@@ -58,6 +65,19 @@ export const routes: Routes = [
     loadComponent: () => import('./gold-membership/gold-membership-page.component').then((module) => module.GoldMembershipPageComponent),
     canActivate: [memberAuthGuard],
     title: 'Gold Membership',
+  },
+  {
+    path: 'workshops',
+    loadComponent: () => import('./workshops/workshops-page.component').then((module) => module.WorkshopsPageComponent),
+    canActivate: [memberAuthGuard],
+    title: 'Workshops',
+  },
+  {
+    path: 'workshop-management',
+    loadComponent: () => import('./workshops/workshops-admin-page.component').then((module) => module.WorkshopsAdminPageComponent),
+    canActivate: [memberAuthGuard, memberRoleGuard],
+    data: { allowedRoles: ['admin'], breadcrumbParent: { label: 'Admin', route: '/admin' } },
+    title: 'Manage Workshops',
   },
   {
     path: 'gold-membership-applications',

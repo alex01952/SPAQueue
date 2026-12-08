@@ -12,6 +12,7 @@ import { MemberProfileFrameComponent } from '../member-profile/member-profile-fr
 import { BenchClock, benchMilliseconds, categoryFromSkills, formatBenchTime, OpenPlayCategory, parseParticipants, pauseBench, resumeBench, timeSinceGame } from './open-play-players';
 import { defaultMatchingMode, isMatchingMode, MatchingMode, matchingModeOptions, MatchingPlayer, OpenPlayGender, suggestNextOpenPlayMatch, suggestOpenPlayMatch } from './open-play-matching';
 import { normalizeImportName, OpenPlayImportPresetsService } from './open-play-import-presets';
+import { matchParticipantsToMembers } from './participant-import';
 
 type OpenPlayMember = Pick<AuthenticatedMember, 'memberId' | 'name' | 'reClubId' | 'skills' | 'goldMembershipExpiresOn'>;
 interface Player {
@@ -711,10 +712,8 @@ export class OpenPlayPageComponent implements OnInit {
     this.importBusy.set(true);
     try {
       const presets = new Map((await firstValueFrom(this.importPresetsService.list().pipe(takeUntilDestroyed(this.destroyRef)))).map((preset) => [this.normalize(preset.reClubName), preset]));
-      this.importRows.set(names.map((name) => {
-        const key = this.normalize(name);
-        const preset = presets.get(key);
-        const matches = this.members().filter((member) => !!member.reClubId?.trim() && this.normalize(member.reClubId) === key);
+      this.importRows.set(matchParticipantsToMembers(names, this.members()).map(({ name, matches }) => {
+        const preset = presets.get(this.normalize(name));
         return { name, matches, selection: matches[0]?.memberId ?? 'guest', category: preset?.category ?? category, gender: preset?.gender ?? '', included: true };
       }));
       return true;

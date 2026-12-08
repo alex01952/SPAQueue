@@ -185,6 +185,108 @@ describe('MemberPointsPageComponent', () => {
     http.verify();
   });
 
+  describe('participant list awards', () => {
+    const settle = () => new Promise((resolve) => setTimeout(resolve));
+    const listText = 'Morning Open Play\nParticipants (5)\n1. Gold One\n2. gold  TWO (+1 guest)\n3. Expired Player\n4. Stranger\n5. Gold One';
+    const directory = [
+      { memberId: 'g1', name: 'Gold Member One', reClubId: 'Gold One', skills: [], goldMembershipExpiresOn: '9999-12-31' },
+      { memberId: 'g2', name: 'Gold Member Two', reClubId: 'Gold Two', skills: [], goldMembershipExpiresOn: '9999-12-31' },
+      { memberId: 'x1', name: 'Expired Member', reClubId: 'Expired Player', skills: [], goldMembershipExpiresOn: '2000-01-01' },
+    ];
+    async function upload(component: MemberPointsPageComponent, http: HttpTestingController, text = listText) {
+      const input = { files: [{ name: 'list.txt', text: async () => text }], value: 'list.txt' };
+      const done = component['readParticipantList']({ target: input } as unknown as Event);
+      await settle();
+      if (text === listText) http.expectOne('/open-play/members').flush(directory);
+      await done;
+    }
+
+    it('matches uploaded players by Reclub name and lists only active Gold members, all selected', async () => {
+      const { fixture, http, component } = await setup();
+      await upload(component, http);
+      fixture.detectChanges();
+      const review = component['listReview']()!;
+      expect(review.candidates.map((member) => member.memberId)).toEqual(['g1', 'g2']);
+      expect(review.notGold).toEqual(['Expired Player (Expired Member)']);
+      expect(review.unmatched).toEqual(['Stranger']);
+      expect(component['listPendingIds']()).toEqual(['g1', 'g2']);
+      const element = fixture.nativeElement as HTMLElement;
+      expect(element.querySelectorAll('.award-row')).toHaveLength(2);
+      expect(element.textContent).toContain('Award selected points (2)');
+      http.verify();
+    });
+
+    it('rejects files without a numbered Participants section', async () => {
+      const { http, component } = await setup();
+      await upload(component, http, 'Just some notes');
+      expect(component['listError']()).toBe('No numbered players were found under a Participants section.');
+      expect(component['listReview']()).toBeNull();
+      http.verify();
+    });
+
+    it('awards selected members 1 participation point each, records duplicates, and reuses request IDs on retry', async () => {
+      const { http, component } = await setup();
+      await upload(component, http);
+      component['toggleListMember']('g2', false);
+      expect(component['listPendingIds']()).toEqual(['g1']);
+      component['toggleListMember']('g2', true);
+      component['listActivityDate'].set('2026-10-30');
+      component['listScheduleName'].set('  Morning  ');
+
+      let done = component['awardParticipantList']();
+      const first = http.expectOne('/member-points/g1');
+      expect(first.request.method).toBe('POST');
+      expect(first.request.body).toEqual({
+        requestId: expect.any(String), source: 'CustomAward', activityDate: '2026-10-30', scheduleName: 'Morning',
+        points: 1, reason: 'Open Play participation list: Morning',
+      });
+      const g1RequestId = first.request.body.requestId;
+      first.flush({ message: 'Storage error' }, { status: 502, statusText: 'Bad Gateway' });
+      await done;
+      expect(component['listError']()).toContain('may have been recorded');
+      expect(component['listPendingIds']()).toEqual(['g1', 'g2']);
+
+      done = component['awardParticipantList']();
+      const retry = http.expectOne('/member-points/g1');
+      expect(retry.request.body.requestId).toBe(g1RequestId);
+      retry.flush({});
+      await settle();
+      http.expectOne('/member-points/g2').flush(
+        { message: 'Points have already been awarded to this member for that activity.' },
+        { status: 409, statusText: 'Conflict' },
+      );
+      await done;
+      expect(component['listStatus']()).toEqual({ g1: 'awarded', g2: 'duplicate' });
+      expect(component['listPendingIds']()).toEqual([]);
+      expect(component['listMessage']()).toBe('Awarded 1 point to 1 member. 1 member was already awarded for this date and schedule.');
+      http.verify();
+    });
+
+    it('stops on a non-duplicate conflict and keeps unawarded members selected', async () => {
+      const { http, component } = await setup();
+      await upload(component, http);
+      component['listScheduleName'].set('Morning');
+      const done = component['awardParticipantList']();
+      http.expectOne('/member-points/g1').flush(
+        { message: 'Points were updated concurrently. Retry the same award request.' },
+        { status: 409, statusText: 'Conflict' },
+      );
+      await done;
+      expect(component['listStatus']()).toEqual({});
+      expect(component['listPendingIds']()).toEqual(['g1', 'g2']);
+      expect(component['listError']()).toContain('updated concurrently');
+      http.verify();
+    });
+
+    it('requires a schedule name before awarding', async () => {
+      const { http, component } = await setup();
+      await upload(component, http);
+      await component['awardParticipantList']();
+      expect(component['listError']()).toContain('schedule name');
+      http.verify();
+    });
+  });
+
   it('reports load failures and allows retrying', async () => {
     await TestBed.configureTestingModule({
       imports: [MemberPointsPageComponent],

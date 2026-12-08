@@ -2,6 +2,8 @@ import {
   BadGatewayException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
+  NotFoundException,
 } from '@nestjs/common';
 import { AppService, MemberRegistrationInput } from './app.service';
 
@@ -161,5 +163,64 @@ describe('Reclub Name validation', () => {
     ).rejects.toBeInstanceOf(BadGatewayException);
     expect(table.createEntity).not.toHaveBeenCalled();
     expect(table.updateEntity).not.toHaveBeenCalled();
+  });
+
+  describe('admin identifier updates', () => {
+    const asRole = (role: string) =>
+      jest
+        .spyOn(service, 'getMemberSession')
+        .mockResolvedValue({ authenticated: true, member: { memberId: 'admin', role } } as never);
+
+    it('lets admins update trimmed Reclub Name and DUPR ID only', async () => {
+      asRole('admin');
+      members = [{ rowKey: 'self', ReclubId: 'Original' }];
+      expect(
+        await service.updateMemberIdentifiersByAdmin('session', 'self', {
+          reClubId: ' NewName ',
+          duprId: ' DUPR1 ',
+          name: 'Ignored',
+        }),
+      ).toEqual({ memberId: 'self', reClubId: 'NewName', duprId: 'DUPR1' });
+      const [entity, mode] = table.updateEntity.mock.calls[0];
+      expect(mode).toBe('Merge');
+      expect(Object.keys(entity).sort()).toEqual(
+        ['DUPRId', 'ReclubId', 'UpdatedAt', 'partitionKey', 'rowKey'],
+      );
+      expect(entity).toMatchObject({ rowKey: 'self', ReclubId: 'NewName', DUPRId: 'DUPR1' });
+    });
+
+    it('rejects non-admins before touching storage', async () => {
+      asRole('club-owner');
+      await expect(
+        service.updateMemberIdentifiersByAdmin('session', 'self', { reClubId: 'X' }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(table.getEntity).not.toHaveBeenCalled();
+      expect(table.updateEntity).not.toHaveBeenCalled();
+    });
+
+    it('rejects a Reclub Name used by another member', async () => {
+      asRole('admin');
+      await expect(
+        service.updateMemberIdentifiersByAdmin('session', 'self', { reClubId: 'PlayerOne' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(table.updateEntity).not.toHaveBeenCalled();
+    });
+
+    it('rejects non-text values', async () => {
+      asRole('admin');
+      await expect(
+        service.updateMemberIdentifiersByAdmin('session', 'self', { duprId: 123 }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(table.updateEntity).not.toHaveBeenCalled();
+    });
+
+    it('returns not found for a missing member', async () => {
+      asRole('admin');
+      table.getEntity.mockRejectedValueOnce(Object.assign(new Error('missing'), { statusCode: 404 }));
+      await expect(
+        service.updateMemberIdentifiersByAdmin('session', 'ghost', { reClubId: 'X' }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(table.updateEntity).not.toHaveBeenCalled();
+    });
   });
 });

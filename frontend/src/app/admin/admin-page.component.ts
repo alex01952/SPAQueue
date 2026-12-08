@@ -20,6 +20,11 @@ export class AdminPageComponent {
       route: '/member-contacts',
     },
     {
+      label: 'Member birthdays',
+      description: 'View birthdays by month and open member profiles.',
+      route: '/member-birthdays',
+    },
+    {
       label: 'Manage member roles',
       description: 'Assign member, club owner, balance staff, and admin access.',
       route: '/member-role-management',
@@ -63,6 +68,11 @@ export class AdminPageComponent {
       label: 'Manage tournaments',
       description: 'Create tournaments and approve complete team registrations.',
       route: '/tournament-management',
+    },
+    {
+      label: 'Manage workshops',
+      description: 'Create workshops, approve enrollments, and rate participants.',
+      route: '/workshop-management',
     },
   ] as const;
 }

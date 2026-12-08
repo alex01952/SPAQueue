@@ -203,6 +203,18 @@ export class MemberPointsService {
       }
       points = data.points;
       reason = data.reason.trim();
+      if (data.scheduleName !== undefined && data.scheduleName !== '') {
+        if (
+          typeof data.scheduleName !== 'string' ||
+          !data.scheduleName.trim() ||
+          data.scheduleName.trim().length > 200
+        ) {
+          throw new BadRequestException(
+            'Enter an Open Play schedule name of 1 to 200 characters.',
+          );
+        }
+        scheduleName = data.scheduleName.trim().replace(/\s+/g, ' ');
+      }
     }
     const fingerprint = createHash('sha256')
       .update(
@@ -217,9 +229,11 @@ export class MemberPointsService {
         }),
       )
       .digest('hex');
+    // A scheduled custom award (participant-list award) shares the Open Play
+    // participation slot, so a member gets at most one award per date and schedule.
     const activity =
-      source === 'OpenPlayParticipation'
-        ? [source, activityDate, scheduleName.toLowerCase()]
+      source === 'OpenPlayParticipation' || (source === 'CustomAward' && scheduleName)
+        ? ['OpenPlayParticipation', activityDate, scheduleName.toLowerCase()]
         : source === 'CourtRental'
           ? [source, activityDate, startHour, courtNumber]
           : [source, data.requestId];

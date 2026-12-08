@@ -17,6 +17,68 @@
         </select>
       </label>
     </section>
+    <section class="award-review" aria-labelledby="list-award-title">
+      <h2 id="list-award-title">Award points from participant list</h2>
+      <p class="muted">Upload the same participant list used for Open Play imports. Players are matched to members by Reclub name, and only active Gold members are listed.</p>
+      <label>Participant list
+        <input type="file" accept=".txt,text/plain" (change)="readParticipantList($event)" [disabled]="listBusy() || saving()" />
+      </label>
+      <label>Date earned
+        <input type="date" name="listActivityDate" [ngModel]="listActivityDate()" (ngModelChange)="listActivityDate.set($event)" [max]="today" [disabled]="listBusy() || listAttempted()" required />
+      </label>
+      <label>Open Play schedule name
+        <input name="listScheduleName" [ngModel]="listScheduleName()" (ngModelChange)="listScheduleName.set($event)" maxlength="200" [disabled]="listBusy() || listAttempted()" required />
+      </label>
+      @if (listAttempted()) { <p class="muted">Date and schedule are locked after awarding. Clear the list to start another award.</p> }
+      <p class="muted">Each selected member receives 1 Participation point, recorded as a Custom Award like the Open Play end-of-session review. A member can only be awarded once for the same date and schedule.</p>
+      @if (listError()) { <p class="error" role="alert">{{ listError() }}</p> }
+      @if (listMessage()) { <p class="success" role="status">{{ listMessage() }}</p> }
+      @if (listBusy() && !listReview()) { <p role="status">Matching players...</p> }
+      @if (listReview(); as review) {
+        <p>{{ review.source }}: {{ review.nameCount }} player{{ review.nameCount === 1 ? '' : 's' }} in list · {{ review.candidates.length }} Gold member{{ review.candidates.length === 1 ? '' : 's' }} found</p>
+        @if (review.candidates.length) {
+          <div class="award-list">
+            @for (member of review.candidates; track member.memberId) {
+              <div class="award-row">
+                <div>
+                  <strong>{{ member.reClubId || member.name }}</strong>
+                  <div class="award-rank">
+                    {{ member.name }}
+                    @if (listStatus()[member.memberId] === 'awarded') { · Awarded }
+                    @if (listStatus()[member.memberId] === 'duplicate') { · Already awarded for this date and schedule }
+                  </div>
+                </div>
+                <div class="award-options">
+                  <label>
+                    <input type="checkbox" [checked]="isListMemberSelected(member.memberId)" (change)="toggleListMember(member.memberId, $any($event.target).checked)" [disabled]="listBusy() || !!listStatus()[member.memberId]" />
+                    Participation · 1 point
+                  </label>
+                  <label class="exclude-player">
+                    <input type="checkbox" [checked]="!isListMemberSelected(member.memberId)" (change)="toggleListMember(member.memberId, !$any($event.target).checked)" [disabled]="listBusy() || !!listStatus()[member.memberId]" />
+                    Exclude player
+                  </label>
+                </div>
+              </div>
+            }
+          </div>
+        } @else {
+          <p>No active Gold members were found in this list.</p>
+        }
+        @if (review.unmatched.length || review.notGold.length) {
+          <details>
+            <summary>Players not eligible ({{ review.unmatched.length + review.notGold.length }})</summary>
+            @if (review.notGold.length) { <p>Not active Gold members: {{ review.notGold.join(', ') }}</p> }
+            @if (review.unmatched.length) { <p>No member with a matching Reclub name: {{ review.unmatched.join(', ') }}</p> }
+          </details>
+        }
+        <div class="award-actions">
+          <button type="button" (click)="awardParticipantList()" [disabled]="listBusy() || saving() || !listPendingIds().length || !listActivityDate() || !listScheduleName().trim()">
+            {{ listBusy() ? 'Recording awards...' : 'Award selected points (' + listPendingIds().length + ')' }}
+          </button>
+          <button type="button" class="secondary" (click)="clearParticipantList()" [disabled]="listBusy()">Clear list</button>
+        </div>
+      }
+    </section>
   }
   @if (selected(); as member) {
     <section>
@@ -26,7 +88,7 @@
         <p>Only members with an active Gold membership can receive new points. Existing history is retained.</p>
       } @else {
         <form #awardForm="ngForm" (ngSubmit)="awardForm.valid && save()">
-          <fieldset [disabled]="saving()">
+          <fieldset [disabled]="saving() || listBusy()">
             <legend>Award points</legend>
             <label>Source
               <select name="source" [(ngModel)]="form.source" required>

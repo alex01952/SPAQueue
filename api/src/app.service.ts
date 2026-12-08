@@ -214,6 +214,13 @@ export interface MemberContact {
   emergencyContact: string;
 }
 
+export interface MemberBirthday {
+  memberId: string;
+  name: string;
+  profileImageUrl: string;
+  birthDay: number;
+}
+
 export type MemberRegistrationStatus = 'Pending' | 'Approved';
 
 export interface PendingMemberRegistration {
@@ -623,6 +630,12 @@ export interface MemberProfileUpdateInput {
 export interface MemberRoleUpdateResult {
   memberId: string;
   role: MemberRole;
+}
+
+export interface MemberIdentifiersUpdateResult {
+  memberId: string;
+  reClubId: string;
+  duprId: string;
 }
 
 export interface MemberBalance {
@@ -1790,6 +1803,41 @@ export class AppService {
   ): Promise<AnnouncementRecipient[]> {
     await this.requireAdminSession(sessionToken);
     return this.resolveAnnouncementRecipients({ mode: 'all' }, true);
+  }
+
+  async getMemberBirthdays(sessionToken: string, month: unknown): Promise<MemberBirthday[]> {
+    await this.requireAdminSession(sessionToken);
+    if (typeof month !== 'string' || !/^(?:[1-9]|1[0-2])$/.test(month)) {
+      throw new BadRequestException('Select a month from 1 to 12.');
+    }
+
+    const members: MemberBirthday[] = [];
+    try {
+      const entities = this.getMembersTableClient().listEntities({
+        queryOptions: {
+          filter: "PartitionKey eq 'members'",
+          select: ['RowKey', 'Name', 'ProfileImageUrl', 'Birthday', 'Status', 'EmailValidated'],
+        },
+      });
+      for await (const entity of entities) {
+        const memberId = String(entity.rowKey ?? '');
+        const name = String(entity.Name ?? '').trim();
+        const birthday = String(entity.Birthday ?? '');
+        if (!memberId || !name || entity.Status !== 'Approved' || entity.EmailValidated !== true) continue;
+        if (!birthday) continue;
+        if (!this.isValidBirthday(birthday)) {
+          this.logger.warn('A member with an invalid stored birthday was excluded from the birthday list.');
+          continue;
+        }
+        const [, birthMonth, birthDay] = birthday.split('-').map(Number);
+        if (birthMonth === Number(month)) {
+          members.push({ memberId, name, profileImageUrl: String(entity.ProfileImageUrl ?? ''), birthDay });
+        }
+      }
+    } catch (error) {
+      throw this.createMemberAuthenticationStorageException(error);
+    }
+    return members.sort((left, right) => left.birthDay - right.birthDay || left.name.localeCompare(right.name));
   }
 
   async searchMemberContacts(sessionToken: string, search: unknown): Promise<MemberContact[]> {
@@ -4944,6 +4992,73 @@ export class AppService {
     }
 
     return { memberId, role: role as MemberRole };
+  }
+
+  async updateMemberIdentifiersByAdmin(
+    actorSessionToken: string,
+    memberId: string,
+    input: unknown,
+  ): Promise<MemberIdentifiersUpdateResult> {
+    await this.requireAdminSession(actorSessionToken);
+    this.validateMemberId(memberId);
+
+    const body = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+    const { reClubId: rawReClubId, duprId: rawDuprId } = body;
+    if (
+      (rawReClubId !== undefined && typeof rawReClubId !== 'string') ||
+      (rawDuprId !== undefined && typeof rawDuprId !== 'string')
+    ) {
+      throw new BadRequestException('Reclub Name and DUPR ID must be text.');
+    }
+    const reClubId = rawReClubId?.trim() ?? '';
+    const duprId = rawDuprId?.trim() ?? '';
+    if (reClubId.length > 100 || duprId.length > 100) {
+      throw new BadRequestException(
+        'Reclub Name and DUPR ID must be 100 characters or fewer.',
+      );
+    }
+
+    const tableClient = this.getMembersTableClient();
+    try {
+      await tableClient.getEntity('members', memberId, {
+        queryOptions: { select: ['RowKey'] },
+      });
+    } catch (error) {
+      if (this.isAzureNotFound(error)) {
+        throw new NotFoundException('Member account was not found.');
+      }
+      throw this.createMemberAuthenticationStorageException(error);
+    }
+
+    if (!(await this.getReclubNameAvailability(reClubId, memberId)).available) {
+      throw new ConflictException(
+        'This Reclub Name is already used by another player.',
+      );
+    }
+
+    try {
+      await tableClient.updateEntity(
+        {
+          partitionKey: 'members',
+          rowKey: memberId,
+          DUPRId: duprId,
+          ReclubId: reClubId,
+          UpdatedAt: new Date().toISOString(),
+        },
+        'Merge',
+      );
+    } catch (error) {
+      if (this.isAzureNotFound(error)) {
+        throw new NotFoundException('Member account was not found.');
+      }
+      throw this.createMemberAuthenticationStorageException(error);
+    }
+
+    this.leaderboardMemberCache.delete(memberId);
+    this.leaderboardMemberCacheGeneration++;
+    this.openPlayBoardMemberCache = null;
+
+    return { memberId, reClubId, duprId };
   }
 
   async getPendingMemberRegistrations(

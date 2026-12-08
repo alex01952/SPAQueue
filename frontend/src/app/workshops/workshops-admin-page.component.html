@@ -1,0 +1,158 @@
+<main class="workshops-shell">
+  <h1>Workshops</h1>
+  <p>Create workshops, approve enrollments, and record participant feedback.</p>
+
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  @if (message()) { <p class="success" role="status">{{ message() }}</p> }
+
+  <section aria-labelledby="create-title">
+    <h2 id="create-title">Create workshop</h2>
+    <form (ngSubmit)="createWorkshop()">
+      <label>Workshop name <input name="name" [(ngModel)]="form.name" maxlength="120" required /></label>
+      <label>Description <textarea name="description" [(ngModel)]="form.description" maxlength="2000" rows="3"></textarea></label>
+      <div class="field-row">
+        <label>Start date <input type="date" name="startDate" [(ngModel)]="form.startDate" required /></label>
+        <label>End date (optional) <input type="date" name="endDate" [(ngModel)]="form.endDate" [min]="form.startDate" /></label>
+      </div>
+      <button type="submit" [disabled]="busy() || !form.name.trim() || !form.startDate">Create workshop</button>
+    </form>
+  </section>
+
+  <section aria-labelledby="ongoing-title">
+    <h2 id="ongoing-title">Ongoing workshops</h2>
+    @for (workshop of activeWorkshops(); track workshop.workshopId) {
+      <button type="button" class="workshop-card" [class.selected]="selected()?.workshopId === workshop.workshopId" (click)="select(workshop)">
+        <strong>{{ workshop.name }}</strong>
+        <span>{{ workshop.startDate }}@if (workshop.endDate) { – {{ workshop.endDate }} }</span>
+        <span class="status active">Active</span>
+        <small>{{ workshop.participantCount }} participant(s) · {{ workshop.pendingCount }} pending</small>
+      </button>
+    } @empty {
+      <p>No ongoing workshops.</p>
+    }
+  </section>
+
+  @if (completedWorkshops().length) {
+    <section aria-labelledby="completed-title">
+      <h2 id="completed-title">Completed workshops</h2>
+      @for (workshop of completedWorkshops(); track workshop.workshopId) {
+        <button type="button" class="workshop-card" [class.selected]="selected()?.workshopId === workshop.workshopId" (click)="select(workshop)">
+          <strong>{{ workshop.name }}</strong>
+          <span>{{ workshop.startDate }}@if (workshop.endDate) { – {{ workshop.endDate }} }</span>
+          <span class="status completed">Completed</span>
+          <small>{{ workshop.participantCount }} participant(s)</small>
+        </button>
+      }
+    </section>
+  }
+
+  @if (selected(); as workshop) {
+    <section aria-labelledby="detail-title">
+      <h2 id="detail-title">{{ workshop.name }} <span class="status" [class.active]="workshop.status === 'Active'" [class.completed]="workshop.status === 'Completed'">{{ workshop.status }}</span></h2>
+      @if (workshop.description) { <p>{{ workshop.description }}</p> }
+      @if (workshop.status === 'Active') {
+        <button type="button" [disabled]="busy()" (click)="setStatus('Completed')">Mark as completed</button>
+      } @else {
+        <button type="button" [disabled]="busy()" (click)="setStatus('Active')">Reopen workshop</button>
+      }
+
+      @if (workshop.status === 'Active') {
+        <h3>Add member</h3>
+        <div class="member-search">
+          @if (selectedMember(); as member) {
+            <div class="field-row">
+              <p class="selected-member">
+                <strong>{{ member.name }}</strong>
+                @if (member.clubName) { <span class="muted"> · {{ member.clubName }}</span> }
+              </p>
+              <button type="button" [disabled]="busy()" (click)="clearMemberSearch()">Change</button>
+              <button type="button" [disabled]="busy()" (click)="addMember()">Add to workshop</button>
+            </div>
+          } @else {
+            <label>Search members
+              <input type="search" name="memberSearch" placeholder="Type a member name" autocomplete="off"
+                [value]="memberSearch()" (input)="searchMembers($any($event.target).value)" />
+            </label>
+            @if (memberSearch().trim()) {
+              <ul class="member-results">
+                @for (member of memberResults(); track member.memberId) {
+                  <li>
+                    <button type="button" (click)="chooseMember(member)">
+                      {{ member.name }}
+                      @if (member.clubName) { <span class="muted"> · {{ member.clubName }}</span> }
+                    </button>
+                  </li>
+                } @empty {
+                  <li class="muted">No matching members.</li>
+                }
+              </ul>
+            }
+          }
+        </div>
+      }
+
+      <h3>Enrollment requests</h3>
+      @for (participant of pending(); track participant.memberId) {
+        <div class="participant-row">
+          <span><strong>{{ participant.name }}</strong> @if (participant.reClubId) { <small>({{ participant.reClubId }})</small> }</span>
+          <span class="actions">
+            <button type="button" [disabled]="busy()" (click)="review(participant, 'approve')">Approve</button>
+            <button type="button" [disabled]="busy()" (click)="review(participant, 'decline')">Decline</button>
+          </span>
+        </div>
+      } @empty {
+        <p>No pending enrollment requests.</p>
+      }
+
+      <h3>Participants</h3>
+      @for (participant of approved(); track participant.memberId) {
+        <div class="participant-row">
+          <span>
+            <strong>{{ participant.name }}</strong>
+            <small>{{ participant.level || 'Not assessed' }}@if (participant.ratedAt) { · rated }</small>
+          </span>
+          @if (ratingMemberId() !== participant.memberId) {
+            <button type="button" (click)="openRating(participant)">{{ participant.ratedAt ? 'Edit feedback' : 'Rate' }}</button>
+          }
+        </div>
+        @if (ratingMemberId() === participant.memberId) {
+          <form class="assessment" (ngSubmit)="saveRating(participant)" [attr.aria-label]="'Assessment for ' + participant.name">
+            <label>Current level
+              <select name="level" [(ngModel)]="draft.level">
+                <option value="">Not assessed</option>
+                @for (level of levels; track level) { <option [value]="level">{{ level }}</option> }
+              </select>
+            </label>
+            <fieldset>
+              <legend>Skill ratings (0–10)</legend>
+              <div class="skills-grid">
+                @for (skill of skillFields; track skill[0]) {
+                  <div class="skill-slider" [class.unrated]="draft.skills[skill[0]] === null" [style.--skill-progress.%]="(draft.skills[skill[0]] ?? 0) * 10">
+                    <span>
+                      <label [for]="'skill-' + skill[0]">{{ skill[1] }}</label>
+                      <output [attr.for]="'skill-' + skill[0]">{{ draft.skills[skill[0]] ?? 'Not rated' }}</output>
+                    </span>
+                    <input type="range" min="0" max="10" step="1" [id]="'skill-' + skill[0]"
+                      [value]="draft.skills[skill[0]] ?? 0" (input)="setSkill(skill[0], $any($event.target).value)"
+                      [attr.aria-label]="skill[1] + ' skill rating'" />
+                    @if (draft.skills[skill[0]] !== null) {
+                      <button type="button" class="link-button" (click)="draft.skills[skill[0]] = null">Clear</button>
+                    }
+                  </div>
+                }
+              </div>
+            </fieldset>
+            <label>General feedback <textarea name="generalFeedback" [(ngModel)]="draft.generalFeedback" maxlength="4000" rows="3"></textarea></label>
+            <label>Areas of improvement <textarea name="areasOfImprovement" [(ngModel)]="draft.areasOfImprovement" maxlength="4000" rows="3"></textarea></label>
+            <span class="actions">
+              <button type="submit" [disabled]="busy()">Save assessment</button>
+              <button type="button" (click)="ratingMemberId.set(null)">Cancel</button>
+            </span>
+          </form>
+        }
+      } @empty {
+        <p>No approved participants yet.</p>
+      }
+    </section>
+  }
+</main>
