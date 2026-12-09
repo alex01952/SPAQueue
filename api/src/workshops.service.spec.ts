@@ -1,5 +1,8 @@
-import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
 import { AppService, type MemberRole } from './app.service';
+import { WorkshopsController } from './workshops.controller';
 import { WorkshopsService } from './workshops.service';
 
 describe('Workshops', () => {
@@ -96,6 +99,70 @@ describe('Workshops', () => {
     await expect(service.addParticipant('token', workshop.workshopId, 'member-2'))
       .resolves.toMatchObject({ memberId: 'member-2', name: 'Added Player', status: 'Approved' });
     expect(await service.participants('token', workshop.workshopId)).toHaveLength(1);
+  });
+
+  it('saves edited details through the admin endpoint without changing status or enrollment records', async () => {
+    const workshop = await createWorkshop();
+    await service.addParticipant('token', workshop.workshopId, 'member-2');
+    await service.saveAssessment('token', workshop.workshopId, 'member-2', { skills: { dink: 8 } });
+    actor = 'player';
+    role = 'member';
+    await service.enroll('token', workshop.workshopId);
+    actor = 'admin-1';
+    role = 'admin';
+    await service.updateStatus('token', workshop.workshopId, 'Completed');
+
+    const details = { name: ' Soft game clinic ', description: ' Updated program ', startDate: '2026-12-20', endDate: '' };
+    const expected = { ...details, name: 'Soft game clinic', description: 'Updated program' };
+    const module = await Test.createTestingModule({
+      controllers: [WorkshopsController],
+      providers: [{ provide: WorkshopsService, useValue: service }],
+    }).compile();
+    const app = module.createNestApplication();
+    try {
+      await app.init();
+      await request(app.getHttpServer())
+        .put(`/workshops/admin/${workshop.workshopId}`)
+        .set('Cookie', 'spaqueue_member_session=token')
+        .send({ ...details, status: 'Active' })
+        .expect(200)
+        .expect({ ...expected, workshopId: workshop.workshopId, status: 'Completed', createdAt: workshop.createdAt });
+    } finally {
+      await app.close();
+    }
+
+    expect(await service.listForAdmin('token')).toEqual([
+      { ...workshop, ...expected, status: 'Completed', participantCount: 1, pendingCount: 1 },
+    ]);
+    expect(await service.participants('token', workshop.workshopId)).toEqual([
+      expect.objectContaining({ memberId: 'player', status: 'Pending' }),
+      expect.objectContaining({ memberId: 'member-2', status: 'Approved', skills: expect.objectContaining({ dink: 8 }) }),
+    ]);
+  });
+
+  it('rejects unauthorized edits, invalid dates, and missing workshops without changing details', async () => {
+    const workshop = await createWorkshop();
+    const details = { name: 'New name', startDate: '2026-12-10' };
+    role = 'member';
+    await expect(service.updateDetails('token', workshop.workshopId, details)).rejects.toBeInstanceOf(ForbiddenException);
+    role = 'admin';
+    await expect(service.updateDetails('token', workshop.workshopId, { ...details, name: ' ' }))
+      .rejects.toThrow('Workshop name is required.');
+    await expect(service.updateDetails('token', workshop.workshopId, { ...details, startDate: '2026-02-30' }))
+      .rejects.toThrow('Enter a valid date in YYYY-MM-DD format.');
+    await expect(service.updateDetails('token', workshop.workshopId, { ...details, endDate: '2026-12-09' }))
+      .rejects.toThrow('End date cannot be before the start date.');
+    await expect(service.updateDetails('token', '12345678-1234-4234-8234-123456789abc', details))
+      .rejects.toBeInstanceOf(NotFoundException);
+    expect(await service.listForAdmin('token')).toEqual([workshop]);
+  });
+
+  it('reports a workshop edit conflict if the stored row changes during the update', async () => {
+    const workshop = await createWorkshop();
+    table.updateEntity.mockRejectedValueOnce(Object.assign(new Error('ETag mismatch'), { statusCode: 412 }));
+    await expect(service.updateDetails('token', workshop.workshopId, { name: 'New name', startDate: workshop.startDate }))
+      .rejects.toBeInstanceOf(ConflictException);
+    expect(await service.listForAdmin('token')).toEqual([workshop]);
   });
 
   it('summarizes each skill from the latest workshop that rated it, defaulting to 0', async () => {

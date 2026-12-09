@@ -1,6 +1,6 @@
 <main class="workshops-shell">
   <h1>Workshops</h1>
-  <p>Create workshops, approve enrollments, and record participant feedback.</p>
+  <p>Create and edit workshops, approve enrollments, and record participant feedback.</p>
 
   @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
   @if (message()) { <p class="success" role="status">{{ message() }}</p> }
@@ -21,7 +21,7 @@
   <section aria-labelledby="ongoing-title">
     <h2 id="ongoing-title">Ongoing workshops</h2>
     @for (workshop of activeWorkshops(); track workshop.workshopId) {
-      <button type="button" class="workshop-card" [class.selected]="selected()?.workshopId === workshop.workshopId" (click)="select(workshop)">
+      <button type="button" class="workshop-card" [class.selected]="selected()?.workshopId === workshop.workshopId" [disabled]="!!editForm()" (click)="select(workshop)">
         <strong>{{ workshop.name }}</strong>
         <span>{{ workshop.startDate }}@if (workshop.endDate) { – {{ workshop.endDate }} }</span>
         <span class="status active">Active</span>
@@ -36,7 +36,7 @@
     <section aria-labelledby="completed-title">
       <h2 id="completed-title">Completed workshops</h2>
       @for (workshop of completedWorkshops(); track workshop.workshopId) {
-        <button type="button" class="workshop-card" [class.selected]="selected()?.workshopId === workshop.workshopId" (click)="select(workshop)">
+        <button type="button" class="workshop-card" [class.selected]="selected()?.workshopId === workshop.workshopId" [disabled]="!!editForm()" (click)="select(workshop)">
           <strong>{{ workshop.name }}</strong>
           <span>{{ workshop.startDate }}@if (workshop.endDate) { – {{ workshop.endDate }} }</span>
           <span class="status completed">Completed</span>
@@ -49,11 +49,37 @@
   @if (selected(); as workshop) {
     <section aria-labelledby="detail-title">
       <h2 id="detail-title">{{ workshop.name }} <span class="status" [class.active]="workshop.status === 'Active'" [class.completed]="workshop.status === 'Completed'">{{ workshop.status }}</span></h2>
-      @if (workshop.description) { <p>{{ workshop.description }}</p> }
-      @if (workshop.status === 'Active') {
-        <button type="button" [disabled]="busy()" (click)="setStatus('Completed')">Mark as completed</button>
+      @if (editForm(); as details) {
+        @let invalidDateRange = !!details.startDate && !!details.endDate && details.endDate < details.startDate;
+        @let canSave = !!details.name.trim() && !!details.startDate && !invalidDateRange;
+        <form #detailsForm="ngForm" aria-label="Workshop details" (ngSubmit)="canSave && detailsForm.valid && saveWorkshopDetails()">
+          <fieldset [disabled]="busy()">
+            <legend>Edit workshop details</legend>
+            <label>Workshop name <input name="name" [(ngModel)]="details.name" maxlength="120" required /></label>
+            <label>Description <textarea name="description" [(ngModel)]="details.description" maxlength="2000" rows="3"></textarea></label>
+            <div class="field-row">
+              <label>Start date <input type="date" name="startDate" [(ngModel)]="details.startDate" required /></label>
+              <label>End date (optional) <input type="date" name="endDate" [(ngModel)]="details.endDate" [min]="details.startDate" /></label>
+            </div>
+            @if (invalidDateRange) { <p class="error" role="alert">End date cannot be before the start date.</p> }
+            @if (editError()) { <p class="error" role="alert">{{ editError() }}</p> }
+            <span class="actions">
+              <button type="submit" [disabled]="!canSave || detailsForm.invalid">Save changes</button>
+              <button type="button" (click)="cancelWorkshopEdit()">Cancel</button>
+            </span>
+          </fieldset>
+        </form>
       } @else {
-        <button type="button" [disabled]="busy()" (click)="setStatus('Active')">Reopen workshop</button>
+        <p>{{ workshop.startDate }}@if (workshop.endDate) { – {{ workshop.endDate }} }</p>
+        @if (workshop.description) { <p class="feedback">{{ workshop.description }}</p> }
+        <span class="actions">
+          <button type="button" [disabled]="busy()" (click)="editWorkshopDetails(workshop)">Edit details</button>
+          @if (workshop.status === 'Active') {
+            <button type="button" [disabled]="busy()" (click)="setStatus('Completed')">Mark as completed</button>
+          } @else {
+            <button type="button" [disabled]="busy()" (click)="setStatus('Active')">Reopen workshop</button>
+          }
+        </span>
       }
 
       @if (workshop.status === 'Active') {

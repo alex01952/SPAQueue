@@ -44,6 +44,99 @@ describe('Workshop pages', () => {
     expect(element.textContent).toContain('Awaiting approval');
   });
 
+  it('prefills workshop details and shows saved changes without dropping participants or counts', async () => {
+    const fixture = TestBed.createComponent(WorkshopsAdminPageComponent);
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    const original = { ...workshop, endDate: '2026-12-03' };
+    http.expectOne('/workshops/admin').flush([{ ...original, participantCount: 1, pendingCount: 0 }]);
+    http.expectOne('/members').flush([]);
+    fixture.detectChanges();
+    const element: HTMLElement = fixture.nativeElement;
+    element.querySelector<HTMLButtonElement>('.workshop-card')!.click();
+    http.expectOne(`/workshops/admin/${workshop.workshopId}/participants`).flush([{ ...participant, status: 'Approved' }]);
+    fixture.detectChanges();
+    const detail = element.querySelector<HTMLElement>('section[aria-labelledby="detail-title"]')!;
+    Array.from(detail.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Edit details')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const editor = detail.querySelector<HTMLFormElement>('form[aria-label="Workshop details"]')!;
+    const fields = {
+      name: editor.querySelector<HTMLInputElement>('input[name="name"]')!,
+      description: editor.querySelector<HTMLTextAreaElement>('textarea[name="description"]')!,
+      startDate: editor.querySelector<HTMLInputElement>('input[name="startDate"]')!,
+      endDate: editor.querySelector<HTMLInputElement>('input[name="endDate"]')!,
+    };
+    const updated = { name: 'Dinking and resets', description: 'Updated session plan', startDate: '2026-12-04', endDate: '' };
+    for (const key of ['name', 'description', 'startDate', 'endDate'] as const) {
+      expect(fields[key].value).toBe(original[key]);
+      fields[key].value = updated[key];
+      fields[key].dispatchEvent(new Event('input'));
+    }
+    fixture.detectChanges();
+    editor.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    const save = http.expectOne({ method: 'PUT', url: `/workshops/admin/${workshop.workshopId}` });
+    expect(save.request.withCredentials).toBe(true);
+    expect(save.request.body).toEqual(updated);
+    save.flush({ ...original, ...updated });
+    fixture.detectChanges();
+    const card = element.querySelector('.workshop-card')!;
+    expect(card.textContent).toContain(updated.name);
+    expect(card.textContent).toContain(updated.startDate);
+    expect(card.textContent).not.toContain(original.endDate);
+    expect(card.textContent).toContain('1 participant(s) · 0 pending');
+    expect(detail.querySelector('#detail-title')?.textContent).toContain(updated.name);
+    expect(detail.textContent).toContain(updated.description);
+    expect(detail.textContent).toContain('Player One');
+    expect(detail.querySelector('form[aria-label="Workshop details"]')).toBeNull();
+  });
+
+  it('keeps the draft after validation or save errors and can cancel an edit on a completed workshop', async () => {
+    const fixture = TestBed.createComponent(WorkshopsAdminPageComponent);
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    const completed = { ...workshop, status: 'Completed' };
+    http.expectOne('/workshops/admin').flush([{ ...completed, participantCount: 0, pendingCount: 0 }]);
+    http.expectOne('/members').flush([]);
+    fixture.detectChanges();
+    const element: HTMLElement = fixture.nativeElement;
+    element.querySelector<HTMLButtonElement>('.workshop-card')!.click();
+    http.expectOne(`/workshops/admin/${workshop.workshopId}/participants`).flush([]);
+    fixture.detectChanges();
+    const button = (label: string) =>
+      Array.from(element.querySelectorAll('button')).find((item) => item.textContent?.trim() === label)!;
+    button('Edit details').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const editor = element.querySelector<HTMLFormElement>('form[aria-label="Workshop details"]')!;
+    const name = editor.querySelector<HTMLInputElement>('input[name="name"]')!;
+    const endDate = editor.querySelector<HTMLInputElement>('input[name="endDate"]')!;
+    const updateInput = (input: HTMLInputElement, value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    updateInput(name, 'Unsaved name');
+    updateInput(endDate, '2026-11-30');
+    expect(button('Save changes').disabled).toBe(true);
+    expect(editor.textContent).toContain('End date cannot be before the start date.');
+
+    updateInput(endDate, '');
+    button('Save changes').click();
+    http.expectOne({ method: 'PUT', url: `/workshops/admin/${workshop.workshopId}` })
+      .flush({ message: 'Unable to save right now.' }, { status: 502, statusText: 'Bad Gateway' });
+    fixture.detectChanges();
+    expect(editor.querySelector('[role="alert"]')?.textContent).toContain('Unable to save right now.');
+    expect(name.value).toBe('Unsaved name');
+    button('Cancel').click();
+    fixture.detectChanges();
+    expect(element.querySelector('#detail-title')?.textContent).toContain(workshop.name);
+    expect(element.querySelector('form[aria-label="Workshop details"]')).toBeNull();
+    expect(button('Reopen workshop')).toBeDefined();
+  });
+
   it('lets admins approve enrollment requests and save assessments', () => {
     const fixture = TestBed.createComponent(WorkshopsAdminPageComponent);
     fixture.detectChanges();

@@ -24,6 +24,8 @@ interface DirectoryMember {
   name: string;
   clubName?: string;
 }
+type WorkshopDetails = Pick<Workshop, 'name' | 'description' | 'startDate' | 'endDate'>;
+
 interface AssessmentDraft {
   skills: Record<string, number | null>;
   level: string;
@@ -68,15 +70,17 @@ export class WorkshopsAdminPageComponent implements OnInit {
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly message = signal('');
+  protected readonly editForm = signal<WorkshopDetails | null>(null);
+  protected readonly editError = signal('');
 
-  protected form = { name: '', description: '', startDate: '', endDate: '' };
+  protected form: WorkshopDetails = { name: '', description: '', startDate: '', endDate: '' };
   protected draft: AssessmentDraft = this.emptyDraft();
 
   ngOnInit() {
     this.loadWorkshops();
     this.http.get<DirectoryMember[]>(`${getApiBaseUrl()}/members`, { withCredentials: true }).subscribe({
       next: (members) => this.members.set([...members].sort((a, b) => a.name.localeCompare(b.name))),
-      error: (error: HttpErrorResponse) => this.fail(error, 'Unable to load members.'),
+      error: (error: HttpErrorResponse) => this.reportError(error, 'Unable to load members.'),
     });
   }
 
@@ -87,8 +91,12 @@ export class WorkshopsAdminPageComponent implements OnInit {
     };
   }
 
-  private fail(error: HttpErrorResponse, fallback: string) {
+  private reportError(error: HttpErrorResponse, fallback: string) {
     this.error.set(error.error?.message ?? fallback);
+  }
+
+  private fail(error: HttpErrorResponse, fallback: string) {
+    this.reportError(error, fallback);
     this.busy.set(false);
   }
 
@@ -105,7 +113,7 @@ export class WorkshopsAdminPageComponent implements OnInit {
         const selected = this.selected();
         if (selected) this.selected.set(workshops.find((item) => item.workshopId === selected.workshopId) ?? null);
       },
-      error: (error: HttpErrorResponse) => this.fail(error, 'Unable to load workshops.'),
+      error: (error: HttpErrorResponse) => this.reportError(error, 'Unable to load workshops.'),
     });
   }
 
@@ -124,6 +132,7 @@ export class WorkshopsAdminPageComponent implements OnInit {
   }
 
   protected select(workshop: AdminWorkshop) {
+    if (this.editForm()) return;
     this.selected.set(workshop);
     this.ratingMemberId.set(null);
     this.participants.set([]);
@@ -131,12 +140,46 @@ export class WorkshopsAdminPageComponent implements OnInit {
     this.loadParticipants();
   }
 
+  protected editWorkshopDetails(workshop: Workshop) {
+    const { name, description, startDate, endDate } = workshop;
+    this.editError.set('');
+    this.editForm.set({ name, description, startDate, endDate });
+  }
+
+  protected cancelWorkshopEdit() {
+    if (!this.busy()) this.editForm.set(null);
+  }
+
+  protected saveWorkshopDetails() {
+    const workshop = this.selected();
+    const details = this.editForm();
+    if (!workshop || !details || this.busy()) return;
+    this.start();
+    this.editError.set('');
+    this.http.put<Workshop>(`${this.api}/${workshop.workshopId}`, details, { withCredentials: true }).subscribe({
+      next: (updated) => {
+        const workshops = this.workshops().map((item) =>
+          item.workshopId === updated.workshopId ? { ...item, ...updated } : item,
+        ).sort((a, b) => b.startDate.localeCompare(a.startDate) || b.createdAt.localeCompare(a.createdAt));
+        this.workshops.set(workshops);
+        this.selected.set(workshops.find((item) => item.workshopId === updated.workshopId) ?? null);
+        this.editForm.set(null);
+        this.message.set(`Saved changes to ${updated.name}.`);
+        this.busy.set(false);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.editError.set(error.error?.message ?? 'Unable to save the workshop details.');
+        this.busy.set(false);
+      },
+    });
+  }
+
   private loadParticipants() {
     const workshop = this.selected();
     if (!workshop) return;
     this.http.get<Participant[]>(`${this.api}/${workshop.workshopId}/participants`, { withCredentials: true }).subscribe({
       next: (participants) => this.participants.set(participants),
-      error: (error: HttpErrorResponse) => this.fail(error, 'Unable to load participants.'),
+      error: (error: HttpErrorResponse) => this.reportError(error, 'Unable to load participants.'),
     });
   }
 

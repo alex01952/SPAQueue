@@ -215,18 +215,24 @@ export class WorkshopsService {
     } catch (error) { throw this.failure(error); }
   }
 
-  async create(token: string, body: Record<string, unknown> | undefined) {
-    const admin = await this.admin(token);
+  private validateDetails(body: Record<string, unknown> | undefined) {
     const name = this.text(body?.name, 'Workshop name', 120, true);
     const description = this.text(body?.description, 'Description', 2000);
     const startDate = this.text(body?.startDate, 'Start date', 10, true);
     const endDate = this.text(body?.endDate, 'End date', 10);
     for (const date of [startDate, endDate].filter(Boolean)) {
-      if (!datePattern.test(date) || !Number.isFinite(Date.parse(`${date}T00:00:00Z`))) {
-        throw new BadRequestException('Dates must use the YYYY-MM-DD format.');
+      const parsed = new Date(`${date}T00:00:00Z`);
+      if (!datePattern.test(date) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+        throw new BadRequestException('Enter a valid date in YYYY-MM-DD format.');
       }
     }
     if (endDate && endDate < startDate) throw new BadRequestException('End date cannot be before the start date.');
+    return { name, description, startDate, endDate };
+  }
+
+  async create(token: string, body: Record<string, unknown> | undefined) {
+    const admin = await this.admin(token);
+    const { name, description, startDate, endDate } = this.validateDetails(body);
     const workshopId = randomUUID();
     const now = new Date().toISOString();
     try {
@@ -236,6 +242,26 @@ export class WorkshopsService {
       });
       return { workshopId, name, description, startDate, endDate, status: 'Active' as const, createdAt: now, participantCount: 0, pendingCount: 0 };
     } catch (error) { throw this.failure(error); }
+  }
+
+  async updateDetails(token: string, workshopId: string, body: Record<string, unknown> | undefined): Promise<Workshop> {
+    await this.admin(token);
+    const { name, description, startDate, endDate } = this.validateDetails(body);
+    try {
+      const entity = await this.getWorkshopEntity(workshopId);
+      const update = {
+        partitionKey: workshopPartition, rowKey: workshopId, Name: name, Description: description,
+        StartDate: startDate, EndDate: endDate, UpdatedAt: new Date().toISOString(),
+      };
+      await this.table().updateEntity(update, 'Merge', { etag: entity.etag });
+      return this.toWorkshop({ ...entity, ...update });
+    } catch (error) {
+      if (isMissingTableEntity(error)) throw new NotFoundException('Workshop was not found.');
+      if (error && typeof error === 'object' && 'statusCode' in error && error.statusCode === 412) {
+        throw new ConflictException('The workshop changed. Refresh before editing again.');
+      }
+      throw this.failure(error);
+    }
   }
 
   async updateStatus(token: string, workshopId: string, status: unknown) {

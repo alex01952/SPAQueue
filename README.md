@@ -105,7 +105,7 @@ Each member can receive at most one reminder trigger in any **24-hour period**, 
 
 ## Workshops
 
-Admins open **Admin → Manage workshops** (`/workshop-management`) to create workshops (name, description, start date, optional end date), mark them **Completed** or reopen them as **Active**, add members directly, approve or decline enrollment requests, and assess approved participants. An assessment records 0–10 ratings for the same skills used in member profiles (unrated skills stay blank), a current level (Novice, Low Intermediate, Intermediate, High Intermediate, Advanced), general feedback, and areas of improvement. Workshop ratings never change a member's profile skills.
+Admins open **Admin → Manage workshops** (`/workshop-management`) to create workshops, mark them **Completed** or reopen them as **Active**, add members directly, approve or decline enrollment requests, and assess approved participants. Select any active or completed workshop and choose **Edit details** to update its name, description, start date, or optional end date. Saving details leaves its status, enrollments, and assessments unchanged. An assessment records 0–10 ratings for the same skills used in member profiles (unrated skills stay blank), a current level (Novice, Low Intermediate, Intermediate, High Intermediate, Advanced), general feedback, and areas of improvement. Workshop ratings never change a member's profile skills.
 
 Members open **Workshops** from Member Home (`/workshops`) to request enrollment in active workshops (pending until an admin approves; declined members may request again) and to view their ratings and feedback from both active and completed workshops.
 

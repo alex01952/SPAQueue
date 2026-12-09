@@ -36,6 +36,12 @@ export class WorkshopsController {
     return this.workshops.create(this.token(cookie), body);
   }
 
+  @Put('admin/:workshopId')
+  @Header('Cache-Control', 'private, no-store')
+  updateDetails(@Headers('cookie') cookie = '', @Param('workshopId') workshopId: string, @Body() body?: Record<string, unknown>) {
+    return this.workshops.updateDetails(this.token(cookie), workshopId, body);
+  }
+
   @Patch('admin/:workshopId/status')
   @Header('Cache-Control', 'private, no-store')
   status(@Headers('cookie') cookie = '', @Param('workshopId') workshopId: string, @Body('status') status: unknown) {
