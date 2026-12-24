@@ -15,7 +15,7 @@ h2 { padding: 10px 0 6px; font-size: 1rem; }
 .court-timer { color: #252d28; font-size: 2rem; line-height: 1.05; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .locks-section { flex: 0 1 360px; min-width: 0; margin-left: auto; padding-bottom: 8px; }
 .locks-section h2 { padding: 8px 0 4px; }
-.lock-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.lock-list { display: grid; gap: 4px; max-height: 7rem; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
 .lock-list li { padding-left: 8px; border-left: 2px solid #b66b3c; color: #252d28; font-size: .85rem; line-height: 1.35; overflow-wrap: anywhere; }
 .suggestion-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .suggestion-grid > section, .line-grid > section { min-width: 0; }

@@ -19,7 +19,7 @@
     <section class="locks-section" aria-labelledby="locks-heading">
       <h2 id="locks-heading">Current Locks</h2>
       @if (lockGroups().length) {
-        <ul class="lock-list">
+        <ul class="lock-list" tabindex="0" aria-labelledby="locks-heading">
           @for (group of lockGroups(); track $index) {
             <li>
               @for (player of group; track player.id; let last = $last) {
