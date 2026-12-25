@@ -42,6 +42,7 @@ export function isMatchingMode(value: unknown): value is MatchingMode {
 const levels: OpenPlayCategory[] = ['Novice', 'Intermediate', 'High Intermediate'];
 const warningMs = 30 * 60000;
 const nearWarningMs = 25 * 60000;
+const shortHandedLevelMs = 27 * 60000;
 
 export function suggestNextOpenPlayMatch(players: MatchingPlayer[], mode: MatchingMode = defaultMatchingMode, playerLocks: string[][] = [], forcedCategory: OpenPlayCategory | null = null, excludedPlayerIds: string[] = [], tieBreakSeed = 0): NextMatchSuggestion | null {
   const excluded = new Set(excludedPlayerIds);
@@ -118,6 +119,27 @@ function suggestWaitPriorityMatch(players: MatchingPlayer[], playerLocks: string
     };
     if (!best || compareSuggestions(suggestion, best, tieBreakSeed, queuePositions) < 0) best = suggestion;
   }
+  return suggestShortHandedLevelMatch(players, playerLocks, tieBreakSeed, best, lockedGroups.length ? queuePositions : undefined);
+}
+
+// A level with fewer than four players cannot form its own group, so once one of them has waited long enough
+// they join a mixed-level group filled from the nearest levels across both lines.
+function suggestShortHandedLevelMatch(players: MatchingPlayer[], playerLocks: string[][], tieBreakSeed: number, best: NextMatchSuggestion | null, queuePositions?: Map<string, number>): NextMatchSuggestion | null {
+  const highestWait = (suggestion: NextMatchSuggestion) => Math.max(...suggestion.teams.flat().map((player) => player.waitMs));
+  const overdue: Array<{ suggestion: NextMatchSuggestion; waitMs: number }> = [];
+  for (const level of levels) {
+    const levelPlayers = players.filter((player) => player.category === level);
+    const overdueIds = new Set(levelPlayers.filter((player) => player.waitMs >= shortHandedLevelMs).map((player) => player.id));
+    if (levelPlayers.length >= 4 || !overdueIds.size) continue;
+    if (best?.teams.flat().some((player) => overdueIds.has(player.id))) continue;
+    const suggestion = suggestForcedCategoryMatch(players, playerLocks, level, tieBreakSeed);
+    const included = suggestion?.teams.flat().filter((player) => overdueIds.has(player.id)) ?? [];
+    if (suggestion && included.length) overdue.push({ suggestion, waitMs: Math.max(...included.map((player) => player.waitMs)) });
+  }
+  const candidate = overdue.sort((left, right) => right.waitMs - left.waitMs ||
+    compareSuggestions(left.suggestion, right.suggestion, tieBreakSeed, queuePositions))[0];
+  if (!candidate) return best;
+  if (!best || candidate.waitMs >= highestWait(best) || compareSuggestions(candidate.suggestion, best, tieBreakSeed, queuePositions) < 0) return candidate.suggestion;
   return best;
 }
 

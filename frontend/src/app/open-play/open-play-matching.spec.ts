@@ -163,6 +163,62 @@ describe('Open Play match suggestions', () => {
     expect(ids(result.teams.flat())).not.toContain('waiting-1');
   });
 
+  it('waits until a short-handed level reaches 27 minutes before mixing levels', () => {
+    const intermediates = Array.from({ length: 4 }, (_, index) => player(`intermediate-${index}`, { waitMs: 20 * 60000 }));
+    const novices = (minutes: number) => ['novice-0', 'novice-1'].map((id) => player(id, { category: 'Novice', waitMs: minutes * 60000 }));
+    expect(ids(suggestNextOpenPlayMatch([...novices(26), ...intermediates])!.teams.flat())).not.toContain('novice-0');
+
+    const result = suggestNextOpenPlayMatch([...novices(27), ...intermediates])!;
+    expect(result.mixedLevels).toBe(true);
+    for (const team of result.teams) expect(team.map((entry) => entry.category).sort()).toEqual(['Intermediate', 'Novice']);
+  });
+
+  it('includes overdue short-handed players ahead of locked groups with a larger combined wait', () => {
+    const novices = ['novice-0', 'novice-1'].map((id) => player(id, { category: 'Novice', waitMs: 28 * 60000 }));
+    const locks = Array.from({ length: 2 }, (_, lock) => Array.from({ length: 4 }, (_, index) => player(`lock-${lock}-${index}`, { waitMs: 25 * 60000 })));
+    const winners = Array.from({ length: 2 }, (_, index) => player(`winner-${index}`, { line: 'winners', waitMs: 5 * 60000 }));
+    const result = suggestNextOpenPlayMatch([...novices, ...locks.flat(), ...winners], 'wait-priority', locks.map(ids))!;
+    expect(ids(result.teams.flat())).toEqual(expect.arrayContaining(['novice-0', 'novice-1', 'winner-0', 'winner-1']));
+  });
+
+  it('balances a single overdue player with the nearest levels from both lines', () => {
+    const players = [
+      player('novice', { category: 'Novice', waitMs: 30 * 60000 }),
+      player('intermediate', { waitMs: 5 * 60000 }),
+      player('high-0', { category: 'High Intermediate', waitMs: 5 * 60000 }),
+      player('high-1', { category: 'High Intermediate', waitMs: 5 * 60000 }),
+      player('high-2', { category: 'High Intermediate', waitMs: 5 * 60000 }),
+      player('winner', { line: 'winners', waitMs: 5 * 60000 }),
+    ];
+    const result = suggestNextOpenPlayMatch(players)!;
+    const [first, second] = result.teams.map((team) => team.map((entry) => entry.category).sort());
+    expect(first).toEqual(['High Intermediate', 'Novice']);
+    expect(second).toEqual(['Intermediate', 'Intermediate']);
+    expect(ids(result.teams.flat())).toEqual(expect.arrayContaining(['novice', 'intermediate', 'winner']));
+  });
+
+  it('mixes a single overdue High Intermediate with Intermediates from both lines', () => {
+    const intermediates = Array.from({ length: 6 }, (_, index) => player(`intermediate-${index}`, { line: index > 3 ? 'winners' : 'normal', waitMs: (20 - index) * 60000 }));
+    const high = (minutes: number) => player('high', { category: 'High Intermediate', waitMs: minutes * 60000 });
+    expect(ids(suggestNextOpenPlayMatch([high(26), ...intermediates])!.teams.flat())).not.toContain('high');
+
+    const result = suggestNextOpenPlayMatch([high(27), ...intermediates])!;
+    expect(result.category).toBe('High Intermediate');
+    expect(result.mixedLevels).toBe(true);
+    expect(ids(result.teams.flat()).sort()).toEqual(['high', 'intermediate-0', 'intermediate-1', 'intermediate-2']);
+    expect(result.teams.map((team) => team.map((entry) => entry.category).sort())).toEqual(expect.arrayContaining([
+      ['High Intermediate', 'Intermediate'], ['Intermediate', 'Intermediate'],
+    ]));
+  });
+
+  it('keeps a longer-waiting group ahead of an overdue short-handed level', () => {
+    const novices = ['novice-0', 'novice-1'].map((id) => player(id, { category: 'Novice', waitMs: 28 * 60000 }));
+    const locked = Array.from({ length: 4 }, (_, index) => player(`locked-${index}`, { waitMs: (index ? 20 : 40) * 60000 }));
+    const waiting = Array.from({ length: 2 }, (_, index) => player(`waiting-${index}`, { waitMs: 5 * 60000 }));
+    const result = suggestNextOpenPlayMatch([...novices, ...locked, ...waiting], 'wait-priority', [ids(locked)])!;
+    expect(ids(result.teams.flat()).sort()).toEqual(ids(locked).sort());
+  });
+
   it('does not suggest only the eligible members of a partly unavailable lock', () => {
     const locked = player('locked');
     const fillers = Array.from({ length: 4 }, (_, index) => player(`filler-${index}`));
