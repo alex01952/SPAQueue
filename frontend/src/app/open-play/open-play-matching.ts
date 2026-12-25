@@ -46,7 +46,8 @@ const shortHandedLevelMs = 27 * 60000;
 
 export function suggestNextOpenPlayMatch(players: MatchingPlayer[], mode: MatchingMode = defaultMatchingMode, playerLocks: string[][] = [], forcedCategory: OpenPlayCategory | null = null, excludedPlayerIds: string[] = [], tieBreakSeed = 0): NextMatchSuggestion | null {
   const excluded = new Set(excludedPlayerIds);
-  return matchingStrategies[mode](players.filter((player) => !excluded.has(player.id)), playerLocks, forcedCategory, tieBreakSeed);
+  const suggestion = matchingStrategies[mode](players.filter((player) => !excluded.has(player.id)), playerLocks, forcedCategory, tieBreakSeed);
+  return suggestion && { ...suggestion, teams: createSuggestion(suggestion.teams.flat(), playerLocks).teams };
 }
 
 function tieRank(players: MatchingPlayer[], seed: number): number {
@@ -289,16 +290,23 @@ export function suggestOpenPlayMatch(players: MatchingPlayer[], courtCategory: O
   return null;
 }
 
-function createSuggestion(players: MatchingPlayer[]): MatchSuggestion {
+// Team order: locked pairs stay together, then level balance, then mixed doubles when two men and two women are
+// available, then win-rate balance. The first option (lowest + highest level) is always a most level-balanced split.
+function createSuggestion(players: MatchingPlayer[], playerLocks: string[][] = []): MatchSuggestion {
+  type Teams = [MatchingPlayer[], MatchingPlayer[]];
   const sorted = [...players].sort((left, right) => levels.indexOf(left.category) - levels.indexOf(right.category));
-  let teams: [MatchingPlayer[], MatchingPlayer[]] = [[sorted[0], sorted[3]], [sorted[1], sorted[2]]];
-  if (players.filter((player) => player.gender === 'Male').length === 2 && players.filter((player) => player.gender === 'Female').length === 2) {
-    const options: [MatchingPlayer[], MatchingPlayer[]][] = [teams, [[sorted[0], sorted[1]], [sorted[2], sorted[3]]], [[sorted[0], sorted[2]], [sorted[1], sorted[3]]]];
-    const skillGap = (option: [MatchingPlayer[], MatchingPlayer[]]) => Math.abs(option[0].reduce((sum, player) => sum + levels.indexOf(player.category), 0) - option[1].reduce((sum, player) => sum + levels.indexOf(player.category), 0));
-    const winRateGap = (option: [MatchingPlayer[], MatchingPlayer[]]) => Math.abs(option[0].reduce((sum, player) => sum + (player.games ? player.wins / player.games : 0.5), 0) - option[1].reduce((sum, player) => sum + (player.games ? player.wins / player.games : 0.5), 0));
-    teams = options.filter((option) => option.every((team) => team[0].gender !== team[1].gender))
-      .sort((left, right) => skillGap(left) - skillGap(right) || winRateGap(left) - winRateGap(right))[0];
-  }
+  const options: Teams[] = [[[sorted[0], sorted[3]], [sorted[1], sorted[2]]], [[sorted[0], sorted[1]], [sorted[2], sorted[3]]], [[sorted[0], sorted[2]], [sorted[1], sorted[3]]]];
+  const ids = new Set(players.map((player) => player.id));
+  const lockedPairs = playerLocks.map((group) => group.filter((id) => ids.has(id))).filter((group) => group.length === 2);
+  const splitLocks = (option: Teams) => lockedPairs.filter((pair) => !option.some((team) => pair.every((id) => team.some((player) => player.id === id)))).length;
+  const levelTotal = (team: MatchingPlayer[]) => team.reduce((sum, player) => sum + levels.indexOf(player.category), 0);
+  const skillGap = (option: Teams) => Math.abs(levelTotal(option[0]) - levelTotal(option[1]));
+  const mixedDoubles = players.filter((player) => player.gender === 'Male').length === 2 && players.filter((player) => player.gender === 'Female').length === 2;
+  const notMixed = (option: Teams) => mixedDoubles ? Number(option.some((team) => team[0].gender === team[1].gender)) : 0;
+  const winRateTotal = (team: MatchingPlayer[]) => team.reduce((sum, player) => sum + (player.games ? player.wins / player.games : 0.5), 0);
+  const winRateGap = (option: Teams) => mixedDoubles ? Math.abs(winRateTotal(option[0]) - winRateTotal(option[1])) : 0;
+  const teams = [...options].sort((left, right) => splitLocks(left) - splitLocks(right) || skillGap(left) - skillGap(right) ||
+    notMixed(left) - notMixed(right) || winRateGap(left) - winRateGap(right))[0];
   return {
     teams,
     mixedLines: new Set(players.map((player) => player.line)).size > 1,

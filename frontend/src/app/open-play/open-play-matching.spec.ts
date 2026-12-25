@@ -5,6 +5,7 @@ describe('Open Play match suggestions', () => {
     id, category: 'Intermediate', line: 'normal', waitMs: 0, wins: 0, games: 0, ...values,
   });
   const ids = (players: MatchingPlayer[]) => players.map((entry) => entry.id);
+  const createTeams = (players: MatchingPlayer[]) => suggestNextOpenPlayMatch(players, 'wait-priority', [], players[0].category)!.teams;
 
   it.each([
     ['Male', 'Male', 'Female', 'Female'],
@@ -217,6 +218,50 @@ describe('Open Play match suggestions', () => {
     const waiting = Array.from({ length: 2 }, (_, index) => player(`waiting-${index}`, { waitMs: 5 * 60000 }));
     const result = suggestNextOpenPlayMatch([...novices, ...locked, ...waiting], 'wait-priority', [ids(locked)])!;
     expect(ids(result.teams.flat()).sort()).toEqual(ids(locked).sort());
+  });
+
+  it('keeps a locked pair on the same team ahead of level balancing', () => {
+    const players = [
+      player('novice-0', { category: 'Novice' }), player('novice-1', { category: 'Novice' }),
+      player('intermediate-0'), player('intermediate-1'),
+    ];
+    const result = suggestNextOpenPlayMatch(players, 'wait-priority', [['novice-0', 'novice-1']])!;
+    expect(result.teams.map((team) => ids(team).sort())).toEqual(expect.arrayContaining([['novice-0', 'novice-1'], ['intermediate-0', 'intermediate-1']]));
+  });
+
+  it.each([
+    [['Novice', 'Novice', 'Intermediate', 'Intermediate'], [['Intermediate', 'Novice'], ['Intermediate', 'Novice']]],
+    [['High Intermediate', 'Novice', 'Intermediate', 'Intermediate'], [['High Intermediate', 'Novice'], ['Intermediate', 'Intermediate']]],
+    [['High Intermediate', 'High Intermediate', 'Intermediate', 'Intermediate'], [['High Intermediate', 'Intermediate'], ['High Intermediate', 'Intermediate']]],
+    [['High Intermediate', 'High Intermediate', 'Intermediate', 'Novice'], [['High Intermediate', 'Intermediate'], ['High Intermediate', 'Novice']]],
+  ] as const)('balances teams by level for %j', (categories, expected) => {
+    const players = categories.map((category, index) => player(`player-${index}`, { category }));
+    const teams = createTeams(players).map((team) => team.map((entry) => entry.category).sort());
+    expect(teams).toEqual(expect.arrayContaining(expected.map((team) => [...team])));
+  });
+
+  it('prefers level balance over mixed doubles when levels differ', () => {
+    const players = [
+      player('high-man', { category: 'High Intermediate', gender: 'Male' }),
+      player('novice-man', { category: 'Novice', gender: 'Male' }),
+      player('woman-0', { gender: 'Female' }),
+      player('woman-1', { gender: 'Female' }),
+    ];
+    const teams = createTeams(players).map((team) => ids(team).sort());
+    expect(teams).toEqual(expect.arrayContaining([['high-man', 'novice-man'], ['woman-0', 'woman-1']]));
+  });
+
+  it('uses mixed doubles when several splits are equally level-balanced', () => {
+    const players = [
+      player('novice-man', { category: 'Novice', gender: 'Male' }),
+      player('novice-woman', { category: 'Novice', gender: 'Female' }),
+      player('intermediate-man', { gender: 'Male' }),
+      player('intermediate-woman', { gender: 'Female' }),
+    ];
+    for (const team of createTeams(players)) {
+      expect(team.map((entry) => entry.gender).sort()).toEqual(['Female', 'Male']);
+      expect(team.map((entry) => entry.category).sort()).toEqual(['Intermediate', 'Novice']);
+    }
   });
 
   it('does not suggest only the eligible members of a partly unavailable lock', () => {

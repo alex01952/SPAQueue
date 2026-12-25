@@ -157,6 +157,33 @@ describe('OpenPlayBoardPageComponent', () => {
     fixture.destroy();
   });
 
+  it('advances an overflowing lock list one row at a time and wraps to the top', () => {
+    const fixture = TestBed.createComponent(OpenPlayBoardPageComponent);
+    const component = fixture.componentInstance;
+    const lockGroups = Array.from({ length: 4 }, (_, index) => [{ id: `a${index}`, name: `A${index}` }, { id: `b${index}`, name: `B${index}` }]);
+    component['board'].set({
+      active: true, regularLine: [], winnersLine: [], topFive: [], playerLocks: lockGroups.map((group) => group.map((entry) => entry.id)),
+      lockGroups, matchingMode: 'wait-priority', forcedCategory: null, nextPlayerIds: null,
+    });
+    fixture.detectChanges();
+    const list = fixture.nativeElement.querySelector('.lock-list') as HTMLElement;
+    const define = (element: HTMLElement, name: string, value: number) => Object.defineProperty(element, name, { configurable: true, value });
+    define(list, 'clientHeight', 40);
+    define(list, 'scrollHeight', 80);
+    Array.from(list.children as HTMLCollectionOf<HTMLElement>).forEach((row, index) => define(row, 'offsetTop', index * 20));
+
+    const positions = Array.from({ length: 4 }, () => {
+      component['advanceLockList']();
+      return list.scrollTop;
+    });
+    expect(positions).toEqual([20, 40, 0, 20]);
+
+    define(list, 'scrollHeight', 40);
+    component['advanceLockList']();
+    expect(list.scrollTop).toBe(0);
+    fixture.destroy();
+  });
+
   it('uses waiting player names and a neutral fallback with older board responses', () => {
     const fixture = TestBed.createComponent(OpenPlayBoardPageComponent);
     fixture.componentInstance['board'].set({

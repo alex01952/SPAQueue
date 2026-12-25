@@ -1,6 +1,6 @@
 import { DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, ElementRef, inject, OnInit, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, EMPTY, switchMap, timer } from 'rxjs';
 import { getApiBaseUrl } from '../api-base-url';
@@ -56,6 +56,7 @@ export class OpenPlayBoardPageComponent implements OnInit {
   protected readonly feedState = signal('Connecting');
   protected readonly now = signal(Date.now());
   protected readonly formatBenchTime = formatBenchTime;
+  private readonly lockList = viewChild<ElementRef<HTMLElement>>('lockList');
   protected readonly lockGroups = computed(() => {
     const board = this.board();
     if (!board) return [];
@@ -84,8 +85,22 @@ export class OpenPlayBoardPageComponent implements OnInit {
     return (board?.followingPlayerIds ?? ['', '', '', '']).map((id) => id ? byId.get(id) ?? null : null);
   });
 
+  // The board runs unattended on a TV, so locks that overflow the box advance one row at a time and wrap to the top.
+  protected advanceLockList() {
+    const list = this.lockList()?.nativeElement;
+    if (!list) return;
+    const hiddenBelow = list.scrollHeight - list.clientHeight - list.scrollTop;
+    if (list.scrollHeight <= list.clientHeight + 1 || hiddenBelow <= 1) {
+      list.scrollTop = 0;
+      return;
+    }
+    const nextRow = Array.from(list.children as HTMLCollectionOf<HTMLElement>).find((row) => row.offsetTop > list.scrollTop + 1);
+    list.scrollTop = nextRow ? nextRow.offsetTop : 0;
+  }
+
   ngOnInit() {
     timer(0, 1000).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.now.set(Date.now()));
+    timer(3000, 3000).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.advanceLockList());
     timer(0, 15 * 60 * 1000).pipe(
       switchMap(() => this.http.post(`${this.apiUrl}/members/session/refresh`, {}, { withCredentials: true }).pipe(
         catchError(() => EMPTY),
